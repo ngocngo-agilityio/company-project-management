@@ -24,6 +24,22 @@ enum InvitationStatus {
   @@map("invitation_status")
 }
 
+enum CardPriority {
+  LOW
+  MEDIUM
+  HIGH
+
+  @@map("card_priority")
+}
+
+enum NotificationType {
+  ASSIGNED
+  MENTIONED
+  ADDED
+
+  @@map("notification_type")
+}
+
 model User {
   id            String    @id @default(uuid()) @db.Uuid
   // Always lowercase: normalise with `normalizeEmail` from @board/shared before saving.
@@ -36,9 +52,16 @@ model User {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sessions        Session[]
-  memberships     Membership[]
-  invitationsSent Invitation[]
+  sessions            Session[]
+  memberships         Membership[]
+  invitationsSent     Invitation[]
+  cardsCreated        Card[]
+  cardAssignments     CardAssignee[]
+  comments            Comment[]
+  activities          Activity[]     @relation("ActivityActor")
+  notifications       Notification[] @relation("NotificationRecipient")
+  notificationsCaused Notification[] @relation("NotificationActor")
+  deletionLogs        DeletionLog[]
 
   @@map("user")
 }
@@ -64,9 +87,11 @@ model Project {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  memberships Membership[]
-  invitations Invitation[]
-  boards      Board[]
+  memberships   Membership[]
+  invitations   Invitation[]
+  boards        Board[]
+  labels        Label[]
+  notifications Notification[]
 
   @@map("project")
 }
@@ -137,10 +162,175 @@ model List {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  board Board  @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  cards Card[]
 
   @@index([boardId, position])
   @@map("list")
+}
+
+model Card {
+  id          String       @id @default(uuid()) @db.Uuid
+  listId      String       @map("list_id") @db.Uuid
+  // 200 characters, also limited in the API (zod).
+  title       String       @db.VarChar(200)
+  description String?
+  priority    CardPriority @default(MEDIUM)
+  // A calendar date in the company time zone, no time of day.
+  dueDate     DateTime?    @map("due_date") @db.Date
+  position    Decimal      @db.Decimal(20, 10)
+  archivedAt  DateTime?    @map("archived_at") @db.Timestamptz(3)
+  createdById String       @map("created_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  list           List            @relation(fields: [listId], references: [id], onDelete: Cascade)
+  createdBy      User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  assignees      CardAssignee[]
+  labels         CardLabel[]
+  checklistItems ChecklistItem[]
+  comments       Comment[]
+  activities     Activity[]
+  notifications  Notification[]
+
+  @@index([listId, position])
+  @@map("card")
+}
+
+// The user must be a member of the card's project: checked in the service layer.
+model CardAssignee {
+  id        String   @id @default(uuid()) @db.Uuid
+  cardId    String   @map("card_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([cardId, userId])
+  @@index([userId])
+  @@map("card_assignee")
+}
+
+// `color` is one of red, orange, yellow, green, blue, purple (CHECK `label_color_allowed`) and
+// the name is unique per project among non-archived labels (partial unique index
+// `label_project_id_name_active_key`): both are written by hand in the migration SQL.
+model Label {
+  id         String    @id @default(uuid()) @db.Uuid
+  projectId  String    @map("project_id") @db.Uuid
+  name       String
+  color      String
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  cards   CardLabel[]
+
+  @@index([projectId])
+  @@map("label")
+}
+
+// The label must belong to the same project as the card: checked in the service layer.
+model CardLabel {
+  id        String   @id @default(uuid()) @db.Uuid
+  cardId    String   @map("card_id") @db.Uuid
+  labelId   String   @map("label_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  card  Card  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@unique([cardId, labelId])
+  @@index([labelId])
+  @@map("card_label")
+}
+
+model ChecklistItem {
+  id         String    @id @default(uuid()) @db.Uuid
+  cardId     String    @map("card_id") @db.Uuid
+  text       String
+  isDone     Boolean   @default(false) @map("is_done")
+  position   Decimal   @db.Decimal(20, 10)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@index([cardId, position])
+  @@map("checklist_item")
+}
+
+// Hard-deleted (no archivedAt).
+model Comment {
+  id        String    @id @default(uuid()) @db.Uuid
+  cardId    String    @map("card_id") @db.Uuid
+  authorId  String    @map("author_id") @db.Uuid
+  body      String
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  card   Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([cardId, createdAt])
+  @@map("comment")
+}
+
+// Append-only: the app never updates or deletes a row. The only removal is the database
+// cascade when its card is permanently deleted; DeletionLog is the audit for that.
+model Activity {
+  id        String   @id @default(uuid()) @db.Uuid
+  cardId    String   @map("card_id") @db.Uuid
+  actorId   String   @map("actor_id") @db.Uuid
+  // Free text, validated by zod in @board/shared (new actions arrive with later stories).
+  action    String
+  data      Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  card  Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  actor User @relation("ActivityActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([cardId, createdAt])
+  @@map("activity")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  cardId    String?          @map("card_id") @db.Uuid
+  // Set for ADDED (added to a project); also set for card events so the bell can link by project.
+  projectId String?          @map("project_id") @db.Uuid
+  actorId   String?          @map("actor_id") @db.Uuid
+  readAt    DateTime?        @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user    User     @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor   User?    @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Restrict)
+  card    Card?    @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([projectId])
+  @@map("notification")
+}
+
+// One row per permanent delete. No foreign key to the deleted thing: it no longer exists.
+model DeletionLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id") @db.Uuid
+  projectId   String?  @map("project_id") @db.Uuid
+  deletedById String   @map("deleted_by_id") @db.Uuid
+  summary     Json?
+  deletedAt   DateTime @default(now()) @map("deleted_at") @db.Timestamptz(3)
+
+  deletedBy User @relation(fields: [deletedById], references: [id], onDelete: Restrict)
+
+  @@index([projectId, deletedAt])
+  @@map("deletion_log")
 }
 
 // Install settings, read from the environment by the seed. Exactly one row (id = 1): the
