@@ -186,6 +186,45 @@ describe("POST /api/projects", () => {
     expect(memberships).toHaveLength(0);
   });
 
+  describe("a name another project already has", () => {
+    const create = async (ctx: ReturnType<typeof setup>, name: string) =>
+      ctx.app.inject({
+        method: "POST",
+        url: "/api/projects",
+        headers: { cookie: await ctx.cookieFor(admin) },
+        payload: { name, ownerId: owner.id },
+      });
+
+    it.each([
+      ["the same name", "Website", "Website"],
+      ["the same name in other letters", "Website", "WEBSITE"],
+      ["the same name with spaces around it", "Website", "  Website "],
+      ["the same name with extra spaces inside", "Web site", "Web   site"],
+    ])("answers 409 name_taken for %s and writes nothing", async (_label, existing, attempt) => {
+      const ctx = setup();
+      ctx.projects.push({ id: randomUUID(), name: existing, archivedAt: null, createdAt: new Date() });
+      const res = await create(ctx, attempt);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toBe("name_taken");
+      expect(ctx.projects).toHaveLength(1);
+      expect(ctx.created).toHaveLength(0);
+    });
+
+    it("answers 409 name_taken when the other project is archived", async () => {
+      const ctx = setup();
+      ctx.projects.push({ id: randomUUID(), name: "Old", archivedAt: new Date(), createdAt: new Date() });
+      const res = await create(ctx, "old");
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toBe("name_taken");
+    });
+
+    it("accepts a name that differs only by an accent", async () => {
+      const ctx = setup();
+      expect((await create(ctx, "Planning")).statusCode).toBe(201);
+      expect((await create(ctx, "Plánning")).statusCode).toBe(201);
+    });
+  });
+
   it("refuses a request from another origin", async () => {
     const { app, cookieFor, projects } = setup();
     const res = await app.inject({
@@ -242,50 +281,37 @@ describe("GET /api/projects", () => {
     expect(projects[0]!.archivedAt).toBeNull();
   });
 
+  // The API refuses a second project with the same name, so these rows stand for ones that were there before.
+  const legacyTwin = (createdAt: Date, id = randomUUID()) => ({ id, name: "Twin", archivedAt: null, createdAt });
+
   it("orders projects with the same name by creation date, oldest first", async () => {
     const ctx = setup();
     await seedTwoProjects(ctx);
-    const post = async (name: string) =>
-      ctx.app.inject({
-        method: "POST",
-        url: "/api/projects",
-        headers: { cookie: await ctx.cookieFor(admin) },
-        payload: { name, ownerId: owner.id },
-      });
-    const newer = (await post("Twin")).json<{ id: string }>().id;
-    const older = (await post("Twin")).json<{ id: string }>().id;
-    ctx.projects.find((p) => p.id === newer)!.createdAt = new Date("2026-02-01T00:00:00Z");
-    ctx.projects.find((p) => p.id === older)!.createdAt = new Date("2026-01-01T00:00:00Z");
+    const newer = legacyTwin(new Date("2026-02-01T00:00:00Z"));
+    const older = legacyTwin(new Date("2026-01-01T00:00:00Z"));
+    ctx.projects.push(newer, older);
     const res = await ctx.app.inject({
       method: "GET",
       url: "/api/projects",
       headers: { cookie: await ctx.cookieFor(admin) },
     });
     const ids = projectListResponseSchema.parse(res.json()).projects.map((p) => p.id);
-    expect(ids.indexOf(older)).toBeLessThan(ids.indexOf(newer));
-    expect(ids.indexOf(older) + 1).toBe(ids.indexOf(newer));
+    expect(ids.indexOf(older.id)).toBeLessThan(ids.indexOf(newer.id));
+    expect(ids.indexOf(older.id) + 1).toBe(ids.indexOf(newer.id));
   });
 
   it("orders projects with the same name and creation date by id", async () => {
     const ctx = setup();
-    const post = async () =>
-      ctx.app.inject({
-        method: "POST",
-        url: "/api/projects",
-        headers: { cookie: await ctx.cookieFor(admin) },
-        payload: { name: "Twin", ownerId: owner.id },
-      });
-    const first = (await post()).json<{ id: string }>().id;
-    const second = (await post()).json<{ id: string }>().id;
     const at = new Date("2026-01-01T00:00:00Z");
-    for (const p of ctx.projects) p.createdAt = at;
+    const [first, second] = [randomUUID(), randomUUID()].sort();
+    ctx.projects.push(legacyTwin(at, second), legacyTwin(at, first));
     const res = await ctx.app.inject({
       method: "GET",
       url: "/api/projects",
       headers: { cookie: await ctx.cookieFor(admin) },
     });
     const ids = projectListResponseSchema.parse(res.json()).projects.map((p) => p.id);
-    expect(ids).toEqual([first, second].sort());
+    expect(ids).toEqual([first, second]);
   });
 
   it("adds the board count, the member count, the avatar preview and zero card placeholders", async () => {
@@ -592,6 +618,41 @@ describe("PATCH /api/projects/:id", () => {
     expect(res.statusCode).toBe(403);
     expect(res.json()).toEqual({ error: "forbidden" });
     expect(project.name).toBe("Site");
+  });
+
+  describe("a name another project already has", () => {
+    function seedTwo() {
+      const { ctx, project } = seed();
+      const other = { id: randomUUID(), name: "Other", archivedAt: null, createdAt: new Date() };
+      ctx.projects.push(other);
+      return { ctx, project, other };
+    }
+
+    it.each(["Other", "other", "  OTHER  ", "other  "])(
+      "answers 409 name_taken for %j and changes nothing",
+      async (name) => {
+        const { ctx, project } = seedTwo();
+        const res = await call(ctx, project.id, { name }, admin);
+        expect(res.statusCode).toBe(409);
+        expect(res.json().error).toBe("name_taken");
+        expect(project.name).toBe("Site");
+      },
+    );
+
+    it("lets a project change the letters of its own name", async () => {
+      const { ctx, project } = seedTwo();
+      const res = await call(ctx, project.id, { name: "SITE" }, admin);
+      expect(res.statusCode).toBe(200);
+      expect(project.name).toBe("SITE");
+    });
+
+    it("answers the archived 409 first when the project is archived", async () => {
+      const { ctx, project } = seed({ archivedAt: new Date() });
+      ctx.projects.push({ id: randomUUID(), name: "Other", archivedAt: null, createdAt: new Date() });
+      const res = await call(ctx, project.id, { name: "Other" }, admin);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toBe("conflict");
+    });
   });
 
   it("answers 401 without a session", async () => {

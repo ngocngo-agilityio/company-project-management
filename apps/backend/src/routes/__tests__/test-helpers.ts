@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PROJECT_MEMBER_PREVIEW_MAX, SESSION_COOKIE_NAME } from "@board/shared";
+import { normalizeProjectName, PROJECT_MEMBER_PREVIEW_MAX, SESSION_COOKIE_NAME } from "@board/shared";
 import { buildApp } from "../../app.js";
 import type { GoogleAuth } from "../../services/google.js";
 import type {
@@ -65,7 +65,10 @@ function makeAuthStore(users: StoredUser[]) {
   return { store, sessions };
 }
 
-/** In-memory ProjectStore. `failWith` makes createProject throw, like a database error mid-transaction. */
+/**
+ * In-memory ProjectStore. `failWith` makes createProject throw, like a database error mid-transaction.
+ * Like the unique index in the database, it refuses a name another project has, archived or not.
+ */
 export function makeProjectStore(users: StoredUser[], opts: { failWith?: Error } = {}) {
   const projects: StoredProject[] = [];
   const memberships: { projectId: string; userId: string; role: "OWNER" | "MEMBER" | "OBSERVER" }[] = [];
@@ -88,11 +91,14 @@ export function makeProjectStore(users: StoredUser[], opts: { failWith?: Error }
       })),
     };
   };
+  const nameTaken = (name: string, exceptId?: string) =>
+    projects.some((p) => p.id !== exceptId && normalizeProjectName(p.name) === normalizeProjectName(name));
   const store: ProjectStore = {
     async createProject({ name, ownerId }) {
       if (opts.failWith) throw opts.failWith;
       const owner = users.find((u) => u.id === ownerId && !u.deactivatedAt);
       if (!owner) return null;
+      if (nameTaken(name)) return "name_taken";
       const project = { id: randomUUID(), name, archivedAt: null, createdAt: NOW };
       projects.push(project);
       memberships.push({ projectId: project.id, userId: owner.id, role: "OWNER" });
@@ -124,6 +130,7 @@ export function makeProjectStore(users: StoredUser[], opts: { failWith?: Error }
       const project = projects.find((p) => p.id === id);
       if (!project) return "not_found";
       if (project.archivedAt !== null) return "archived";
+      if (nameTaken(name, id)) return "name_taken";
       project.name = name;
       return "ok";
     },

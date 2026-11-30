@@ -8,6 +8,8 @@ export const API_ERROR = {
   VALIDATION_ERROR: "validation_error",
   NOT_FOUND: "not_found",
   CONFLICT: "conflict",
+  /** 409: another project already uses this name. */
+  NAME_TAKEN: "name_taken",
   INTERNAL_ERROR: "internal_error",
 } as const;
 
