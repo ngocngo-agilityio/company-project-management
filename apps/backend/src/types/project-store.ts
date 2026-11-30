@@ -44,9 +44,10 @@ export interface CreatedProject {
 export interface ProjectStore {
   /**
    * One transaction: creates the project, its first board (with the default lists) and the Owner membership.
-   * Returns null, having written nothing, when `ownerId` is not an active (not deactivated) person.
+   * Returns null, having written nothing, when `ownerId` is not an active (not deactivated) person, and
+   * `name_taken` when another project, archived or not, already has this name (see `normalizeProjectName`).
    */
-  createProject(input: { name: string; ownerId: string }): Promise<CreatedProject | null>;
+  createProject(input: { name: string; ownerId: string }): Promise<CreatedProject | "name_taken" | null>;
   /** Every project (for the Super Admin). */
   listAll(): Promise<StoredProjectSummary[]>;
   /**
@@ -56,9 +57,10 @@ export interface ProjectStore {
   setArchived(id: string, archived: boolean): Promise<"ok" | "not_found" | "unchanged">;
   /**
    * Sets the name. `archived` means the project is archived and so read-only; `not_found` means no such
-   * project. Nothing is written then. Setting the same name is `ok`.
+   * project; `name_taken` means another project already has this name. Nothing is written then. Setting the
+   * same name, or the same name in other letters or spacing, on the same project is `ok`.
    */
-  rename(id: string, name: string): Promise<"ok" | "not_found" | "archived">;
+  rename(id: string, name: string): Promise<"ok" | "not_found" | "archived" | "name_taken">;
   /** The projects the person is a member of. */
   listForUser(userId: string): Promise<StoredProjectWithRole[]>;
 }

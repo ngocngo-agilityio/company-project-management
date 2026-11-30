@@ -48,16 +48,17 @@ describe("createPrismaProjectStore.createProject", () => {
   it("writes the project, board, three lists and the Owner in one transaction", async () => {
     const { db, $transaction, committed } = fakeDb();
     const result = await createPrismaProjectStore(db).createProject({ name: "Site", ownerId: "owner-1" });
+    if (result === null || result === "name_taken") throw new Error("expected a created project");
 
     expect($transaction).toHaveBeenCalledTimes(1);
     expect(committed).toEqual(["project", "board", "list:To do", "list:In progress", "list:Done", "membership:OWNER"]);
-    expect(result!.board.name).toBe("Main board");
-    expect(result!.board.lists.map((l) => [l.name, l.position, l.isFinished])).toEqual([
+    expect(result.board.name).toBe("Main board");
+    expect(result.board.lists.map((l) => [l.name, l.position, l.isFinished])).toEqual([
       ["To do", 1, false],
       ["In progress", 2, false],
       ["Done", 3, true],
     ]);
-    expect(result!.ownerId).toBe("owner-1");
+    expect(result.ownerId).toBe("owner-1");
   });
 
   it("writes nothing and returns null when the owner is not an active person", async () => {
@@ -65,6 +66,13 @@ describe("createPrismaProjectStore.createProject", () => {
     const result = await createPrismaProjectStore(db).createProject({ name: "Site", ownerId: "ghost" });
     expect(result).toBeNull();
     expect(committed).toEqual([]);
+  });
+
+  it("answers name_taken when the unique index on the name refuses the project", async () => {
+    const { db, $transaction } = fakeDb();
+    $transaction.mockRejectedValueOnce(Object.assign(new Error("unique"), { code: "P2002" }));
+    const result = await createPrismaProjectStore(db).createProject({ name: "Site", ownerId: "owner-1" });
+    expect(result).toBe("name_taken");
   });
 
   it("leaves no project without an Owner when the last step fails", async () => {
@@ -165,6 +173,18 @@ describe("createPrismaProjectStore.rename", () => {
 
     expect(result).toBe("ok");
     expect(updateMany).toHaveBeenCalledWith({ where: { id: "p1", archivedAt: null }, data: { name: "New" } });
+  });
+
+  it("answers name_taken when the unique index refuses the new name, and any other error goes up", async () => {
+    const updateMany = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("unique"), { code: "P2002" }))
+      .mockRejectedValueOnce(new Error("database down"));
+    const db = { project: { updateMany } } as unknown as PrismaClient;
+    const store = createPrismaProjectStore(db);
+
+    expect(await store.rename("p1", "Taken")).toBe("name_taken");
+    await expect(store.rename("p1", "Taken")).rejects.toThrow("database down");
   });
 
   it("tells an archived project from one that does not exist", async () => {

@@ -22,6 +22,14 @@ export interface ProjectsOptions {
   currentUser: (request: FastifyRequest, reply: FastifyReply) => Promise<StoredUser | null>;
 }
 
+/** 409 with its own code, so the web can tell it from "the project is archived". */
+function nameTaken(reply: FastifyReply) {
+  return reply.code(HTTP_STATUS.CONFLICT).send({
+    error: API_ERROR.NAME_TAKEN,
+    message: "Another project already uses this name.",
+  });
+}
+
 /** `POST` and `GET /api/projects`. Registered inside the auth plugin, which enforces `config.access`. */
 export const projectsPlugin: FastifyPluginAsync<ProjectsOptions> = async (app, { store, currentUser }) => {
   app.post(
@@ -41,6 +49,7 @@ export const projectsPlugin: FastifyPluginAsync<ProjectsOptions> = async (app, {
           .send({ error: API_ERROR.VALIDATION_ERROR, message: validationMessage(parsed.error) });
       }
       const created = await store.createProject(parsed.data);
+      if (created === "name_taken") return nameTaken(reply);
       if (!created) {
         return reply.code(HTTP_STATUS.BAD_REQUEST).send({
           error: API_ERROR.VALIDATION_ERROR,
@@ -111,6 +120,7 @@ export const projectsPlugin: FastifyPluginAsync<ProjectsOptions> = async (app, {
           .send({ error: API_ERROR.VALIDATION_ERROR, message: validationMessage(body.error) });
       }
       const result = await store.rename(params.data.id, body.data.name);
+      if (result === "name_taken") return nameTaken(reply);
       if (result === "not_found") return reply.code(HTTP_STATUS.NOT_FOUND).send({ error: API_ERROR.NOT_FOUND });
       if (result === "archived") {
         return reply.code(HTTP_STATUS.CONFLICT).send({

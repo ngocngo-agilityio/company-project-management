@@ -1,5 +1,5 @@
 export * from "./constants/index.js";
-export { normalizeEmail, can } from "./utils/index.js";
+export { normalizeEmail, normalizeProjectName, can } from "./utils/index.js";
 export {
   meResponseSchema,
   healthResponseSchema,
