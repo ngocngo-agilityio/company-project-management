@@ -13,6 +13,8 @@ export const API_ROUTES = {
   HEALTH: "/health",
   ME: "/api/me",
   PROJECTS: "/api/projects",
+  /** `PATCH` renames a project. Super Admin only. */
+  PROJECT: "/api/projects/:id",
   PROJECT_ARCHIVE: "/api/projects/:id/archive",
   PROJECT_RESTORE: "/api/projects/:id/restore",
   PEOPLE: "/api/people",

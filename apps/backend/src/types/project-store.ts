@@ -54,6 +54,11 @@ export interface ProjectStore {
    * archived project, restore of an active one); `not_found` means no such project. Nothing is written then.
    */
   setArchived(id: string, archived: boolean): Promise<"ok" | "not_found" | "unchanged">;
+  /**
+   * Sets the name. `archived` means the project is archived and so read-only; `not_found` means no such
+   * project. Nothing is written then. Setting the same name is `ok`.
+   */
+  rename(id: string, name: string): Promise<"ok" | "not_found" | "archived">;
   /** The projects the person is a member of. */
   listForUser(userId: string): Promise<StoredProjectWithRole[]>;
 }

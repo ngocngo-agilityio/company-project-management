@@ -155,3 +155,25 @@ describe("createPrismaProjectStore.setArchived", () => {
     expect(await store.setArchived("ghost", true)).toBe("not_found");
   });
 });
+
+describe("createPrismaProjectStore.rename", () => {
+  it("renames with one conditional update, only a project that is not archived", async () => {
+    const updateMany = vi.fn(async () => ({ count: 1 }));
+    const db = { project: { updateMany } } as unknown as PrismaClient;
+
+    const result = await createPrismaProjectStore(db).rename("p1", "New");
+
+    expect(result).toBe("ok");
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: "p1", archivedAt: null }, data: { name: "New" } });
+  });
+
+  it("tells an archived project from one that does not exist", async () => {
+    const updateMany = vi.fn(async () => ({ count: 0 }));
+    const findUnique = vi.fn().mockResolvedValueOnce({ id: "p1" }).mockResolvedValueOnce(null);
+    const db = { project: { updateMany, findUnique } } as unknown as PrismaClient;
+    const store = createPrismaProjectStore(db);
+
+    expect(await store.rename("p1", "New")).toBe("archived");
+    expect(await store.rename("ghost", "New")).toBe("not_found");
+  });
+});

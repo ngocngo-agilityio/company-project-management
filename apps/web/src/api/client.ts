@@ -5,6 +5,7 @@ import {
   invitationListResponseSchema,
   invitationResponseSchema,
   projectArchiveResponseSchema,
+  updateProjectResponseSchema,
   healthResponseSchema,
   meResponseSchema,
   peopleListResponseSchema,
@@ -15,6 +16,8 @@ import {
   type InvitationListResponse,
   type InvitationResponse,
   type ProjectArchiveResponse,
+  type UpdateProjectRequest,
+  type UpdateProjectResponse,
   type HealthResponse,
   type MeResponse,
   type PeopleListResponse,
@@ -88,6 +91,17 @@ export async function createProject(body: CreateProjectRequest): Promise<CreateP
     body: JSON.stringify(body),
   });
   return readJson(res, createProjectResponseSchema);
+}
+
+/** Renames a project. Super Admin only (403 for anyone else); 409 when the project is archived. */
+export async function renameProject(projectId: string, body: UpdateProjectRequest): Promise<UpdateProjectResponse> {
+  const res = await fetch(`${API_URL}${API_ROUTES.PROJECT.replace(":id", encodeURIComponent(projectId))}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return readJson(res, updateProjectResponseSchema);
 }
 
 async function postProjectAction(route: string, projectId: string): Promise<ProjectArchiveResponse> {

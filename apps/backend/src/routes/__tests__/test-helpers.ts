@@ -119,6 +119,14 @@ export function makeProjectStore(users: StoredUser[], opts: { failWith?: Error }
       project.archivedAt = archived ? NOW : null;
       return "ok";
     },
+    async rename(id, name) {
+      if (opts.failWith) throw opts.failWith;
+      const project = projects.find((p) => p.id === id);
+      if (!project) return "not_found";
+      if (project.archivedAt !== null) return "archived";
+      project.name = name;
+      return "ok";
+    },
     async listAll() {
       return projects.map(withStats);
     },

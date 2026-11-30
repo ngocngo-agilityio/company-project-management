@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,8 +20,28 @@ const listed = {
   overdueCardCount: 0,
 };
 
+const ME = { id: MEMBER_ID, email: "a@example.com", name: "Quang Tran", avatarUrl: null };
+
+/** `projects` answers the list; `me` decides who is signed in; `patch` answers the rename call. */
+function renderAs(path: string, opts: { isSuperAdmin: boolean; list?: object; patch?: (body: unknown) => Response }) {
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+    if (url.endsWith("/api/me")) return Promise.resolve(Response.json({ ...ME, isSuperAdmin: opts.isSuperAdmin }));
+    if (init?.method === "PATCH") {
+      return Promise.resolve(opts.patch?.(JSON.parse(String(init.body))) ?? new Response(null, { status: 500 }));
+    }
+    return Promise.resolve(Response.json({ projects: [opts.list ?? listed] }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  mount(path);
+  return fetchMock;
+}
+
 function renderAt(path: string, answer: () => Promise<Response>) {
   vi.stubGlobal("fetch", vi.fn(answer));
+  mount(path);
+}
+
+function mount(path: string) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[path]}>
@@ -69,5 +89,79 @@ describe("Project page (temporary)", () => {
     renderAt(`/projects/${PROJECT_ID}`, () => Promise.resolve(new Response(null, { status: 500 })));
     expect(await screen.findByRole("alert")).toHaveTextContent("We could not load your projects.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("Rename project", () => {
+  const open = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project" }));
+    return screen.findByRole("dialog");
+  };
+
+  it("shows the pencil to the Super Admin only", async () => {
+    renderAs(`/projects/${PROJECT_ID}`, { isSuperAdmin: true });
+    expect(await screen.findByRole("button", { name: "Rename project" })).toBeInTheDocument();
+  });
+
+  it("hides the pencil from an Owner", async () => {
+    renderAs(`/projects/${PROJECT_ID}`, { isSuperAdmin: false, list: { ...listed, role: "OWNER" } });
+    await screen.findByRole("heading", { level: 1, name: "Launch" });
+    expect(screen.queryByRole("button", { name: "Rename project" })).not.toBeInTheDocument();
+  });
+
+  it("hides the pencil on an archived project", async () => {
+    renderAs(`/projects/${PROJECT_ID}`, {
+      isSuperAdmin: true,
+      list: { ...listed, archivedAt: "2026-11-21T10:00:00.000Z" },
+    });
+    await screen.findByRole("heading", { level: 1, name: "Launch" });
+    expect(screen.queryByRole("button", { name: "Rename project" })).not.toBeInTheDocument();
+  });
+
+  it("sends the trimmed name, closes and asks for the list again", async () => {
+    const fetchMock = renderAs(`/projects/${PROJECT_ID}`, {
+      isSuperAdmin: true,
+      patch: (body) => Response.json({ id: PROJECT_ID, name: (body as { name: string }).name }),
+    });
+    const dialog = await open();
+    const input = within(dialog).getByLabelText("Project name");
+    expect(input).toHaveValue("Launch");
+    await userEvent.clear(input);
+    await userEvent.type(input, "  Big launch  ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH")!;
+    expect(String(patch[0]).endsWith(`/api/projects/${PROJECT_ID}`)).toBe(true);
+    expect(JSON.parse(String(patch[1]!.body))).toEqual({ name: "Big launch" });
+    const listCalls = fetchMock.mock.calls.filter(
+      ([url, init]) => String(url).endsWith("/api/projects") && !init?.method,
+    );
+    expect(listCalls.length).toBeGreaterThan(1);
+  });
+
+  it("refuses an empty name without calling the API", async () => {
+    const fetchMock = renderAs(`/projects/${PROJECT_ID}`, { isSuperAdmin: true });
+    const dialog = await open();
+    await userEvent.clear(within(dialog).getByLabelText("Project name"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText("Enter a project name.")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+  });
+
+  it.each([
+    [409, "This project is archived and read-only. Restore it to rename it."],
+    [403, "Only the Super Admin can rename projects."],
+    [404, "This project no longer exists. Close this window and the list will refresh."],
+    [500, "We could not rename the project. Check your connection and try again."],
+  ])("keeps the dialog open and explains a %s", async (status, text) => {
+    renderAs(`/projects/${PROJECT_ID}`, {
+      isSuperAdmin: true,
+      patch: () => Response.json({ error: "x" }, { status }),
+    });
+    const dialog = await open();
+    await userEvent.type(within(dialog).getByLabelText("Project name"), "!");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });
