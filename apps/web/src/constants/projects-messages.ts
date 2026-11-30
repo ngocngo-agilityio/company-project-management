@@ -25,8 +25,6 @@ export const PROJECTS_MESSAGES = {
   ARCHIVED_EMPTY: "No archived projects.",
   OPEN_BOARD: "Open board",
   RESTORE: "Restore",
-  RESTORE_FAILED_TITLE: "We could not restore the project.",
-  RESTORE_FAILED_TEXT: "Check your connection and try again.",
   RETRY: "Try again",
   CREATE_BUTTON: "Create project",
   LIST_LABEL: "Your projects",
@@ -105,7 +103,10 @@ export const SIDEBAR_PROJECTS_MESSAGES = {
   RETRY: "Try again",
 } as const;
 
-/** Toasts after a project action worked. Failures stay in the dialog or the alert where they happened. */
+/**
+ * Toasts after a project action. A failure inside a dialog stays in that dialog, next to the form and what
+ * was typed. Only an action with no dialog open (Restore, Undo) reports its failure in an error toast.
+ */
 export const PROJECT_TOAST_MESSAGES = {
   created: (name: string) => `Created "${name}".`,
   renamed: (name: string) => `Renamed to "${name}".`,
@@ -114,4 +115,10 @@ export const PROJECT_TOAST_MESSAGES = {
   restored: (name?: string) => (name ? `Restored "${name}".` : "Project restored."),
   UNDO: "Undo",
   UNDO_FAILED: "Could not undo. Restore it from the archived list.",
+  RETRY: "Try again",
+  /** `name` is read from the loaded list, so it can be missing. */
+  restoreFailed: (name?: string) =>
+    name
+      ? `Could not restore "${name}". Check your connection.`
+      : "Could not restore the project. Check your connection.",
 } as const;

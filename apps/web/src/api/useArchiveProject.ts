@@ -22,7 +22,7 @@ export function useArchiveProject() {
           label: TOAST.UNDO,
           onClick: () => {
             restoreProject(archived.id)
-              .catch(() => toast.show({ title: TOAST.UNDO_FAILED, tone: "neutral" }))
+              .catch(() => toast.show({ title: TOAST.UNDO_FAILED, tone: "error" }))
               .finally(() => void queryClient.invalidateQueries({ queryKey: PROJECTS_QUERY_KEY }));
           },
         },

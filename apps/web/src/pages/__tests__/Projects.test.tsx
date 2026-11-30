@@ -424,18 +424,42 @@ describe("Archive and restore", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("already archived");
   });
 
-  it("shows an alert when a restore fails", async () => {
+  it("shows an error toast with Try again when a restore fails, and Try again restores it", async () => {
     let archived = true;
+    let fail = true;
     const launch = project("Launch", "SUPER_ADMIN", NOW);
-    mockApi(true, {
+    const fetchMock = mockApi(true, {
       projects: () => Response.json({ projects: [{ ...launch, archivedAt: archived ? NOW : null }] }),
       action: () => {
-        archived = true;
-        return new Response(null, { status: 500 });
+        if (fail) return new Response(null, { status: 500 });
+        archived = false;
+        return Response.json({ id: launch.id, archivedAt: null });
       },
     });
     renderScreen();
     await userEvent.click(await screen.findByRole("button", { name: "Restore: Launch" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("We could not restore the project.");
+    const toast = await screen.findByRole("alert");
+    expect(toast).toHaveTextContent('Could not restore "Launch".');
+
+    fail = false;
+    await userEvent.click(within(toast).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText('Restored "Launch".')).toBeVisible();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/restore"))).toHaveLength(2);
+  });
+
+  it("shows an error toast when Undo fails", async () => {
+    let launchId = "";
+    const { launch } = setupArchiveApi({
+      action: (url) => {
+        if (url.endsWith("/restore")) return new Response(null, { status: 500 });
+        return Response.json({ id: launchId, archivedAt: NOW });
+      },
+    });
+    launchId = launch.id;
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: `Archive project: ${launch.name}` }));
+    await userEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: /^Archive/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not undo.");
   });
 });
