@@ -33,6 +33,7 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState("");
   const [pickedOwner, setPickedOwner] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [nameLeft, setNameLeft] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const ownerRef = useRef<HTMLButtonElement>(null);
 
@@ -44,15 +45,17 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
   // Nothing is flagged before the first attempt; after it, errors follow what is typed or picked.
   const parsed = createProjectRequestSchema.safeParse({ name, ownerId });
   const failedFields = new Set(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path[0]));
-  // A taken name is flagged while typing, not only after the first attempt, and it blocks the button.
-  // The server's 409 covers a name the cached list did not know yet (someone else just made it).
+  // A taken name is flagged once you leave the field or press Create, not on every key while you are still
+  // typing; after that it follows what you type, and it blocks the button. The server's 409 covers a name
+  // the cached list did not know yet (someone else just made it).
   const nameTaken = hasProjectNamed(projects.data?.projects ?? [], name) || isNameTakenError(create.error);
+  const showTaken = nameTaken && (nameLeft || submitted);
   const nameError =
     submitted && failedFields.has("name")
       ? name.trim() === ""
         ? MSG.NAME_REQUIRED
         : MSG.NAME_TOO_LONG(PROJECT_NAME_MAX)
-      : nameTaken
+      : showTaken
         ? MSG.NAME_TAKEN
         : null;
   const ownerError = submitted && failedFields.has("ownerId") ? MSG.OWNER_REQUIRED : null;
@@ -87,6 +90,7 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
           value={name}
           invalid={nameError !== null}
           aria-describedby={nameError ? "project-name-error" : undefined}
+          onBlur={() => setNameLeft(true)}
           onChange={(event) => {
             setName(event.target.value);
             // The server refused the old text; the new text has not been tried yet.
@@ -147,7 +151,7 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
         <DialogClose asChild>
           <Button variant="secondary">{MSG.CANCEL}</Button>
         </DialogClose>
-        <Button type="submit" loading={create.isPending} disabled={people.isPending || people.isError || nameTaken}>
+        <Button type="submit" loading={create.isPending} disabled={people.isPending || people.isError || showTaken}>
           {MSG.SUBMIT}
         </Button>
       </div>

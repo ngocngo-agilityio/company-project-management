@@ -281,7 +281,7 @@ describe("Create project dialog", () => {
     expect(within(dialog).getByLabelText("Project name")).toHaveValue("Site");
   });
 
-  it("flags a taken name while typing, blocks the button and sends nothing", async () => {
+  it("flags a taken name when you leave the field, blocks the button and sends nothing", async () => {
     const fetchMock = mockApi(true, {
       projects: () => Response.json({ projects: [project("Website", "SUPER_ADMIN", NOW)] }),
     });
@@ -292,10 +292,14 @@ describe("Create project dialog", () => {
     );
 
     await userEvent.type(name, "  WEBSITE ");
+    // Still typing: nothing yet.
+    expect(within(dialog).queryByText("Another project already uses this name.")).not.toBeInTheDocument();
+    await userEvent.tab();
     expect(within(dialog).getByText("Another project already uses this name.")).toBeInTheDocument();
     expect(name).toHaveAttribute("aria-invalid", "true");
     expect(within(dialog).getByRole("button", { name: "Create project" })).toBeDisabled();
 
+    // After the first flag it follows what you type.
     await userEvent.clear(name);
     await userEvent.type(name, "Websites");
     expect(within(dialog).queryByText("Another project already uses this name.")).not.toBeInTheDocument();

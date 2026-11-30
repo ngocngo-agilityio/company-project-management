@@ -154,12 +154,15 @@ describe("Rename project", () => {
   describe("a name another project already has", () => {
     const other = { ...listed, id: "9c1c2f9e-5b0e-4f3a-9a53-3f0c2d9d1a44", name: "Website" };
 
-    it("flags it while typing, blocks Save and sends nothing", async () => {
+    it("flags it when you leave the field, blocks Save and sends nothing", async () => {
       const fetchMock = renderAs(`/projects/${PROJECT_ID}`, { isSuperAdmin: true, others: [other] });
       const dialog = await open();
       const input = within(dialog).getByLabelText("Project name");
       await userEvent.clear(input);
       await userEvent.type(input, " WEBSITE");
+      // Still typing: nothing yet.
+      expect(within(dialog).queryByText("Another project already uses this name.")).not.toBeInTheDocument();
+      await userEvent.tab();
       expect(within(dialog).getByText("Another project already uses this name.")).toBeInTheDocument();
       expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
       expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);

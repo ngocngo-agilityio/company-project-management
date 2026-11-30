@@ -61,8 +61,9 @@ test("@real a project name cannot be used twice, in any letters, and the server 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
 
-  // The same name in other letters is flagged while typing and the button is blocked.
+  // The same name in other letters is flagged when you leave the field, and the button is blocked.
   await create(`  ${name.toUpperCase()} `);
+  await page.getByLabel("Project name").blur();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Another project already uses this name.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Create project" })).toBeDisabled();

@@ -29,17 +29,20 @@ function RenameForm({
   const projects = useProjects();
   const [name, setName] = useState(currentName);
   const [submitted, setSubmitted] = useState(false);
+  const [nameLeft, setNameLeft] = useState(false);
 
   const parsed = updateProjectRequestSchema.safeParse({ name });
-  // Flagged while typing and blocks Save. This project never clashes with itself, so its own name is fine.
-  // The server's 409 covers a name the cached list did not know yet.
+  // Flagged once you leave the field or press Save, not on every key while you are still typing; after that
+  // it follows what you type, and it blocks Save. This project never clashes with itself, so its own name is
+  // fine. The server's 409 covers a name the cached list did not know yet.
   const nameTaken = hasProjectNamed(projects.data?.projects ?? [], name, projectId) || isNameTakenError(rename.error);
+  const showTaken = nameTaken && (nameLeft || submitted);
   const nameError =
     submitted && !parsed.success
       ? name.trim() === ""
         ? MSG.NAME_REQUIRED
         : MSG.NAME_TOO_LONG(PROJECT_NAME_MAX)
-      : nameTaken
+      : showTaken
         ? MSG.NAME_TAKEN
         : null;
 
@@ -63,6 +66,7 @@ function RenameForm({
           value={name}
           invalid={nameError !== null}
           aria-describedby={nameError ? "rename-project-name-error" : undefined}
+          onBlur={() => setNameLeft(true)}
           onChange={(event) => {
             setName(event.target.value);
             // The server refused the old text; the new text has not been tried yet.
@@ -87,7 +91,7 @@ function RenameForm({
         <DialogClose asChild>
           <Button variant="secondary">{MSG.CANCEL}</Button>
         </DialogClose>
-        <Button type="submit" loading={rename.isPending} disabled={nameTaken}>
+        <Button type="submit" loading={rename.isPending} disabled={showTaken}>
           {MSG.SUBMIT}
         </Button>
       </div>
