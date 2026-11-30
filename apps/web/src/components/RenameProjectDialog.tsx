@@ -2,8 +2,9 @@ import { HTTP_STATUS, PROJECT_NAME_MAX, updateProjectRequestSchema } from "@boar
 import { Alert, Button, Dialog, DialogClose, DialogContent, DialogTrigger, Input } from "@board/ui";
 import { Pencil } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { ApiRequestError, useRenameProject } from "../api";
+import { ApiRequestError, isNameTakenError, useProjects, useRenameProject } from "../api";
 import { RENAME_PROJECT_MESSAGES as MSG } from "../constants";
+import { hasProjectNamed } from "../utils";
 
 function failureText(error: unknown): string {
   if (error instanceof ApiRequestError) {
@@ -25,21 +26,30 @@ function RenameForm({
   onDone: () => void;
 }) {
   const rename = useRenameProject(projectId);
+  const projects = useProjects();
   const [name, setName] = useState(currentName);
   const [submitted, setSubmitted] = useState(false);
+  const [nameLeft, setNameLeft] = useState(false);
 
   const parsed = updateProjectRequestSchema.safeParse({ name });
+  // Flagged once you leave the field or press Save, not on every key while you are still typing; after that
+  // it follows what you type, and it blocks Save. This project never clashes with itself, so its own name is
+  // fine. The server's 409 covers a name the cached list did not know yet.
+  const nameTaken = hasProjectNamed(projects.data?.projects ?? [], name, projectId) || isNameTakenError(rename.error);
+  const showTaken = nameTaken && (nameLeft || submitted);
   const nameError =
     submitted && !parsed.success
       ? name.trim() === ""
         ? MSG.NAME_REQUIRED
         : MSG.NAME_TOO_LONG(PROJECT_NAME_MAX)
-      : null;
+      : showTaken
+        ? MSG.NAME_TAKEN
+        : null;
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setSubmitted(true);
-    if (!parsed.success) return;
+    if (nameTaken || !parsed.success) return;
     rename.mutate(parsed.data, { onSuccess: onDone });
   }
 
@@ -56,24 +66,32 @@ function RenameForm({
           value={name}
           invalid={nameError !== null}
           aria-describedby={nameError ? "rename-project-name-error" : undefined}
-          onChange={(event) => setName(event.target.value)}
+          onBlur={() => setNameLeft(true)}
+          onChange={(event) => {
+            setName(event.target.value);
+            // The server refused the old text; the new text has not been tried yet.
+            if (rename.isError) rename.reset();
+          }}
         />
         {/* Always takes one line, so showing or clearing the error never moves the buttons. */}
         <p
           id={nameError ? "rename-project-name-error" : undefined}
+          aria-live="polite"
           className="min-h-4 text-body-small leading-4 text-danger"
         >
           {nameError}
         </p>
       </div>
 
-      {rename.isError ? <Alert title={failureText(rename.error)} className="mt-2" /> : null}
+      {rename.isError && !isNameTakenError(rename.error) ? (
+        <Alert title={failureText(rename.error)} className="mt-2" />
+      ) : null}
 
       <div className="mt-2 flex justify-end gap-2.5">
         <DialogClose asChild>
           <Button variant="secondary">{MSG.CANCEL}</Button>
         </DialogClose>
-        <Button type="submit" loading={rename.isPending}>
+        <Button type="submit" loading={rename.isPending} disabled={showTaken}>
           {MSG.SUBMIT}
         </Button>
       </div>

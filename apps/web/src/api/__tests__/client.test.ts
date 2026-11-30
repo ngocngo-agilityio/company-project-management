@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchMe, logout } from "../client";
+import { ApiRequestError, fetchProjects, isNameTakenError, fetchMe, logout } from "../client";
 
 const me = {
   id: "6f1c2f9e-5b0e-4f3a-9a53-3f0c2d9d1a11",
@@ -50,5 +50,41 @@ describe("logout", () => {
       vi.fn(() => Promise.resolve(new Response("x", { status: 500 }))),
     );
     await expect(logout()).rejects.toThrow(/500/);
+  });
+});
+
+describe("ApiRequestError", () => {
+  const answer = (body: BodyInit, status: number) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response(body, { status }))),
+    );
+
+  it("carries the error code of the body", async () => {
+    answer(JSON.stringify({ error: "name_taken" }), 409);
+    const error = await fetchProjects().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiRequestError);
+    expect((error as ApiRequestError).status).toBe(409);
+    expect(isNameTakenError(error)).toBe(true);
+  });
+
+  it("tells name_taken from the archived conflict, both 409", async () => {
+    answer(JSON.stringify({ error: "conflict" }), 409);
+    expect(isNameTakenError(await fetchProjects().catch((e: unknown) => e))).toBe(false);
+  });
+
+  it("keeps the status when the body is not JSON or has an unknown code", async () => {
+    answer("<html>", 502);
+    const html = (await fetchProjects().catch((e: unknown) => e)) as ApiRequestError;
+    expect([html.status, html.code]).toEqual([502, undefined]);
+
+    answer(JSON.stringify({ error: "something_new" }), 409);
+    const unknown = (await fetchProjects().catch((e: unknown) => e)) as ApiRequestError;
+    expect([unknown.status, unknown.code]).toEqual([409, undefined]);
+  });
+
+  it("is not name_taken for other errors", () => {
+    expect(isNameTakenError(new Error("x"))).toBe(false);
+    expect(isNameTakenError(new ApiRequestError(409))).toBe(false);
   });
 });

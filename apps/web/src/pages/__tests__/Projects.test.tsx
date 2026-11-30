@@ -281,6 +281,51 @@ describe("Create project dialog", () => {
     expect(within(dialog).getByLabelText("Project name")).toHaveValue("Site");
   });
 
+  it("flags a taken name when you leave the field, blocks the button and sends nothing", async () => {
+    const fetchMock = mockApi(true, {
+      projects: () => Response.json({ projects: [project("Website", "SUPER_ADMIN", NOW)] }),
+    });
+    const dialog = await openDialog();
+    const name = within(dialog).getByLabelText("Project name");
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Owner" })).toHaveTextContent("Quang Tran"),
+    );
+
+    await userEvent.type(name, "  WEBSITE ");
+    // Still typing: nothing yet.
+    expect(within(dialog).queryByText("Another project already uses this name.")).not.toBeInTheDocument();
+    await userEvent.tab();
+    expect(within(dialog).getByText("Another project already uses this name.")).toBeInTheDocument();
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByRole("button", { name: "Create project" })).toBeDisabled();
+
+    // After the first flag it follows what you type.
+    await userEvent.clear(name);
+    await userEvent.type(name, "Websites");
+    expect(within(dialog).queryByText("Another project already uses this name.")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Create project" })).toBeEnabled();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+
+  it("shows the server's name_taken under the name, not as an alert, and clears it as you type", async () => {
+    // The cached list does not have the project yet, as when someone else just created it.
+    mockApi(true, { create: () => Response.json({ error: "name_taken" }, { status: 409 }) });
+    const dialog = await openDialog();
+    const name = within(dialog).getByLabelText("Project name");
+    await userEvent.type(name, "Site");
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Owner" })).toHaveTextContent("Quang Tran"),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+
+    expect(await within(dialog).findByText("Another project already uses this name.")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(name).toHaveValue("Site");
+
+    await userEvent.type(name, "s");
+    expect(within(dialog).queryByText("Another project already uses this name.")).not.toBeInTheDocument();
+  });
+
   it("offers a retry when the people list fails to load", async () => {
     mockApi(true, { people: () => new Response(null, { status: 500 }) });
     const dialog = await openDialog();

@@ -1,6 +1,8 @@
 import {
+  API_ERROR,
   API_ROUTES,
   HTTP_STATUS,
+  apiErrorSchema,
   createProjectResponseSchema,
   invitationListResponseSchema,
   invitationResponseSchema,
@@ -10,6 +12,7 @@ import {
   meResponseSchema,
   peopleListResponseSchema,
   projectListResponseSchema,
+  type ApiError,
   type CreateInvitationRequest,
   type CreateProjectRequest,
   type CreateProjectResponse,
@@ -57,16 +60,33 @@ export async function fetchMe(): Promise<MeResponse | null> {
 /** An API call the server answered with an error status (other than 401, which is `UnauthorizedError`). */
 export class ApiRequestError extends Error {
   readonly status: number;
-  constructor(status: number) {
+  /** The `error` code in the body (for example `name_taken`), when the server sent one we know. */
+  readonly code: ApiError["error"] | undefined;
+  constructor(status: number, code?: ApiError["error"]) {
     super(`API answered ${status}`);
     this.name = "ApiRequestError";
     this.status = status;
+    this.code = code;
+  }
+}
+
+/** True when the server refused a create or a rename because another project has the name. */
+export function isNameTakenError(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.code === API_ERROR.NAME_TAKEN;
+}
+
+async function readErrorCode(res: Response): Promise<ApiError["error"] | undefined> {
+  try {
+    const parsed = apiErrorSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data.error : undefined;
+  } catch {
+    return undefined; // not JSON: the status alone says what happened
   }
 }
 
 async function readJson<T>(res: Response, schema: { parse: (data: unknown) => T }): Promise<T> {
   if (res.status === HTTP_STATUS.UNAUTHORIZED) throw new UnauthorizedError();
-  if (!res.ok) throw new ApiRequestError(res.status);
+  if (!res.ok) throw new ApiRequestError(res.status, await readErrorCode(res));
   return schema.parse(await res.json());
 }
 
@@ -93,7 +113,7 @@ export async function createProject(body: CreateProjectRequest): Promise<CreateP
   return readJson(res, createProjectResponseSchema);
 }
 
-/** Renames a project. Super Admin only (403 for anyone else); 409 when the project is archived. */
+/** Renames a project. Super Admin only (403 for anyone else); 409 when the project is archived or the name is taken (`name_taken`). */
 export async function renameProject(projectId: string, body: UpdateProjectRequest): Promise<UpdateProjectResponse> {
   const res = await fetch(`${API_URL}${API_ROUTES.PROJECT.replace(":id", encodeURIComponent(projectId))}`, {
     method: "PATCH",
