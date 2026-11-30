@@ -1,3 +1,4 @@
+import { ToastProvider } from "@board/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -73,9 +74,11 @@ function mockApi(isSuperAdmin: boolean, routes: Routes) {
 function renderScreen() {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
-        <Projects />
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter>
+          <Projects />
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -267,6 +270,7 @@ describe("Create project dialog", () => {
     expect(create).toHaveBeenCalledOnce();
     expect(sent).toEqual({ name: "Q1 planning", ownerId: LAN_ID });
     expect(await screen.findByText("Q1 planning")).toBeInTheDocument();
+    expect(await screen.findByText('Created "Q1 planning".')).toBeVisible();
   });
 
   it("keeps the dialog and the typed name open when the server refuses", async () => {
@@ -378,6 +382,27 @@ describe("Archive and restore", () => {
     expect(await screen.findByRole("list", { name: "Your projects" })).toBeInTheDocument();
     expect(posts()).toEqual([`/api/projects/${launch.id}/archive`, `/api/projects/${launch.id}/restore`]);
     expect(await screen.findByText("No archived projects.")).toBeInTheDocument();
+  });
+
+  it("says so in a toast, and Undo restores the project", async () => {
+    const { launch, posts } = setupArchiveApi();
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: `Archive project: ${launch.name}` }));
+    await userEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: /^Archive/ }));
+    const toast = await screen.findByText('Archived "Launch".');
+    expect(toast).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(posts().some((url) => String(url).endsWith("/restore"))).toBe(true));
+    expect(await screen.findByRole("heading", { level: 2, name: "Launch" })).toBeInTheDocument();
+  });
+
+  it("says so in a toast when a project is restored", async () => {
+    const { launch } = setupArchiveApi();
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: `Archive project: ${launch.name}` }));
+    await userEvent.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: /^Archive/ }));
+    await userEvent.click(await screen.findByRole("button", { name: `Restore: ${launch.name}` }));
+    expect(await screen.findByText('Restored "Launch".')).toBeVisible();
   });
 
   it("sends nothing when the confirm is cancelled", async () => {

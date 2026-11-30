@@ -1,3 +1,4 @@
+import { ToastProvider } from "@board/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -47,12 +48,14 @@ function renderAt(path: string, answer: () => Promise<Response>) {
 function mount(path: string) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/projects" element={<p>Projects list</p>} />
-          <Route path="/projects/:projectId" element={<ProjectBoard />} />
-        </Routes>
-      </MemoryRouter>
+      <ToastProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/projects" element={<p>Projects list</p>} />
+            <Route path="/projects/:projectId" element={<ProjectBoard />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -140,6 +143,19 @@ describe("Rename project", () => {
       ([url, init]) => String(url).endsWith("/api/projects") && !init?.method,
     );
     expect(listCalls.length).toBeGreaterThan(1);
+  });
+
+  it("says so in a toast once the rename worked, and not when it failed", async () => {
+    renderAs(`/projects/${PROJECT_ID}`, {
+      isSuperAdmin: true,
+      patch: (body) => Response.json({ id: PROJECT_ID, name: (body as { name: string }).name }),
+    });
+    const dialog = await open();
+    const input = within(dialog).getByLabelText("Project name");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Big launch");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("status", { name: "" })).toHaveTextContent('Renamed to "Big launch".');
   });
 
   it("refuses an empty name without calling the API", async () => {
