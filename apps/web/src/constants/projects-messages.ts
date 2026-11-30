@@ -104,3 +104,14 @@ export const SIDEBAR_PROJECTS_MESSAGES = {
   FAILED: "We could not load your projects.",
   RETRY: "Try again",
 } as const;
+
+/** Toasts after a project action worked. Failures stay in the dialog or the alert where they happened. */
+export const PROJECT_TOAST_MESSAGES = {
+  created: (name: string) => `Created "${name}".`,
+  renamed: (name: string) => `Renamed to "${name}".`,
+  /** `name` is read from the loaded list, so it can be missing; the sentence still makes sense. */
+  archived: (name?: string) => (name ? `Archived "${name}".` : "Project archived."),
+  restored: (name?: string) => (name ? `Restored "${name}".` : "Project restored."),
+  UNDO: "Undo",
+  UNDO_FAILED: "Could not undo. Restore it from the archived list.",
+} as const;

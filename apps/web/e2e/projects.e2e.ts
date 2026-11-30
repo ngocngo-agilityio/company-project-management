@@ -97,6 +97,7 @@ test("@real a Super Admin renames a project and sees the new name in the sidebar
   await page.getByRole("dialog").getByLabel("Project name").fill(renamed);
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: `Renamed to "${renamed}".` })).toBeVisible();
 
   // The header shows the new name without a reload, and so does the sidebar.
   await expect(heading(page, renamed)).toBeVisible();
