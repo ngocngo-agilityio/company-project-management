@@ -83,7 +83,13 @@ export const projectsPlugin: FastifyPluginAsync<ProjectsOptions> = async (app, {
           openCardCount: 0,
           overdueCardCount: 0,
         }))
-        .sort((a, b) => compareNames(a.name, b.name));
+        // Same name: oldest first, then id, so the order never changes between two loads.
+        .sort(
+          (a, b) =>
+            compareNames(a.name, b.name) ||
+            a.createdAt.localeCompare(b.createdAt) ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        );
       return { projects };
     },
   );
