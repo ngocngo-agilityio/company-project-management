@@ -78,10 +78,10 @@ export const membersPlugin: FastifyPluginAsync<MembersOptions> = async (app, { s
       if (!user) return reply.code(HTTP_STATUS.UNAUTHORIZED).send({ error: API_ERROR.UNAUTHORIZED });
       const params = projectMemberParamSchema.safeParse(request.params);
       if (!params.success) return invalid(reply, validationMessage(params.error));
-      const role = await roleIn(params.data.id, user);
-      if (!role) return reply.code(HTTP_STATUS.NOT_FOUND).send({ error: API_ERROR.NOT_FOUND });
       const body = updateMemberRequestSchema.safeParse(request.body);
       if (!body.success) return invalid(reply, validationMessage(body.error));
+      const role = await roleIn(params.data.id, user);
+      if (!role) return reply.code(HTTP_STATUS.NOT_FOUND).send({ error: API_ERROR.NOT_FOUND });
       if (!can(role, "member:manage")) return reply.code(HTTP_STATUS.FORBIDDEN).send({ error: API_ERROR.FORBIDDEN });
       const result = await store.changeRole(params.data.id, params.data.userId, body.data.role);
       if (result.result !== "ok") return refuse(reply, result.result);

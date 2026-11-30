@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import { REFUSAL_MESSAGES } from "../constants";
 
 type NotInvitedCardProps = {
-  /** `not_invited`: no invitation. `deactivated`: removed from its last project (Inactive). */
+  /** `not_invited`: no invitation. `deactivated`: deactivated by the Super Admin (Inactive). */
   reason: Extract<SignInError, "not_invited" | "deactivated">;
 };
 
