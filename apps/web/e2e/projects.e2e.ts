@@ -48,6 +48,41 @@ test("@real a Super Admin creates a project and sees it in the list", async ({ p
   await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
 });
 
+test("@real a Super Admin renames a project and sees the new name in the sidebar and the list", async ({ page }) => {
+  await signInAsSuperAdmin(page);
+  const id = randomUUID().slice(0, 8);
+  const name = `E2E ${id}`;
+  const renamed = `Renamed ${id}`;
+
+  await page.getByRole("button", { name: "Create project" }).first().click();
+  await page.getByLabel("Project name").fill(name);
+  await page.getByRole("dialog").getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Open it from its card, then rename from the project header.
+  await page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { level: 2, name }) })
+    .getByRole("link", { name: /Open board/ })
+    .click();
+  await expect(heading(page, name)).toBeVisible();
+  await page.getByRole("button", { name: "Rename project" }).click();
+  await page.getByRole("dialog").getByLabel("Project name").fill(renamed);
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // The header shows the new name without a reload, and so does the sidebar.
+  await expect(heading(page, renamed)).toBeVisible();
+  await openMenuIfCollapsed(page);
+  await expect(
+    page.getByRole("navigation", { name: "Your projects" }).getByRole("link", { name: new RegExp(renamed) }),
+  ).toHaveAttribute("aria-current", "page");
+
+  // The Projects list shows it too, without a reload.
+  await page.getByRole("link", { name: "Back to projects" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: renamed })).toBeVisible();
+});
+
 test("@real a person who is not signed in is sent to /login", async ({ page }) => {
   await page.goto("/projects");
   await expect(page).toHaveURL(/\/login$/);

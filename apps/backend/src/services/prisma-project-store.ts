@@ -77,6 +77,13 @@ export function createPrismaProjectStore(db: PrismaClient): ProjectStore {
       const exists = await db.project.findUnique({ where: { id }, select: { id: true } });
       return exists ? "unchanged" : "not_found";
     },
+    async rename(id, name) {
+      // One conditional UPDATE, so an archive that lands first is never overwritten by a rename.
+      const { count } = await db.project.updateMany({ where: { id, archivedAt: null }, data: { name } });
+      if (count > 0) return "ok";
+      const exists = await db.project.findUnique({ where: { id }, select: { id: true } });
+      return exists ? "archived" : "not_found";
+    },
     async listForUser(userId) {
       const rows = await db.membership.findMany({
         where: { userId },

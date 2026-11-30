@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LISTS, PROJECT_NAME_MAX } from "../../constants/index.js";
 import { createProjectRequestSchema } from "../create-project-request.js";
+import { updateProjectRequestSchema } from "../update-project-request.js";
 import { projectArchiveResponseSchema } from "../project-archive-response.js";
 import { projectIdParamSchema } from "../project-id-param.js";
 import { projectListResponseSchema } from "../project-list-response.js";
@@ -82,5 +83,15 @@ describe("project archive schemas", () => {
     ).toBe(true);
     expect(projectArchiveResponseSchema.safeParse({ id: ownerId, archivedAt: null }).success).toBe(true);
     expect(projectArchiveResponseSchema.safeParse({ id: ownerId, archivedAt: "yesterday" }).success).toBe(false);
+  });
+});
+
+describe("updateProjectRequestSchema", () => {
+  it("trims the name and follows the same rule as create", () => {
+    expect(updateProjectRequestSchema.parse({ name: "  Site  " }).name).toBe("Site");
+    expect(updateProjectRequestSchema.safeParse({ name: "   " }).success).toBe(false);
+    expect(updateProjectRequestSchema.safeParse({ name: "a".repeat(PROJECT_NAME_MAX + 1) }).success).toBe(false);
+    expect(updateProjectRequestSchema.safeParse({ name: "a".repeat(PROJECT_NAME_MAX) }).success).toBe(true);
+    expect(updateProjectRequestSchema.safeParse({}).success).toBe(false);
   });
 });

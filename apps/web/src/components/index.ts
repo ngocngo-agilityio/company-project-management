@@ -12,3 +12,4 @@ export * from "./Sidebar";
 export * from "./SignInCard";
 export * from "./ArchiveProjectDialog";
 export * from "./NotFound";
+export * from "./RenameProjectDialog";

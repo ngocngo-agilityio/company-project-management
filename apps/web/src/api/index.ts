@@ -9,3 +9,4 @@ export * from "./useMe";
 export * from "./useProjects";
 export * from "./useArchiveProject";
 export * from "./useRestoreProject";
+export * from "./useRenameProject";

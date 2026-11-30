@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
-import { createProjectResponseSchema, projectArchiveResponseSchema, projectListResponseSchema } from "@board/shared";
+import {
+  createProjectResponseSchema,
+  projectArchiveResponseSchema,
+  projectListResponseSchema,
+  updateProjectResponseSchema,
+} from "@board/shared";
 import { makeUser, setupApp, WEB } from "./test-helpers.js";
 
 const apps: Array<{ close(): Promise<unknown> }> = [];
@@ -481,5 +486,121 @@ describe("archive and the project list", () => {
       headers: { cookie: await ctx.cookieFor(admin) },
     });
     expect(await list()).toBeNull();
+  });
+});
+
+describe("PATCH /api/projects/:id", () => {
+  function seed(over: { archivedAt?: Date | null } = {}) {
+    const ctx = setup();
+    const project = { id: randomUUID(), name: "Site", archivedAt: over.archivedAt ?? null, createdAt: new Date() };
+    ctx.projects.push(project);
+    ctx.memberships.push(
+      { projectId: project.id, userId: owner.id, role: "OWNER" },
+      { projectId: project.id, userId: member.id, role: "MEMBER" },
+      { projectId: project.id, userId: observer.id, role: "OBSERVER" },
+    );
+    return { ctx, project };
+  }
+  const call = async (
+    ctx: ReturnType<typeof setup>,
+    id: string,
+    payload: unknown,
+    user?: typeof admin,
+    headers: Record<string, string> = {},
+  ) =>
+    ctx.app.inject({
+      method: "PATCH",
+      url: `/api/projects/${id}`,
+      headers: { ...(user ? { cookie: await ctx.cookieFor(user) } : {}), ...headers },
+      payload: payload as object,
+    });
+
+  it("lets the Super Admin rename and answers the new name", async () => {
+    const { ctx, project } = seed();
+    const res = await call(ctx, project.id, { name: "  New name  " }, admin);
+    expect(res.statusCode).toBe(200);
+    expect(updateProjectResponseSchema.parse(res.json())).toEqual({ id: project.id, name: "New name" });
+    expect(project.name).toBe("New name");
+  });
+
+  it("answers 200 when the name does not change", async () => {
+    const { ctx, project } = seed();
+    const res = await call(ctx, project.id, { name: "Site" }, admin);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ id: project.id, name: "Site" });
+  });
+
+  it("accepts a name of exactly 100 characters", async () => {
+    const { ctx, project } = seed();
+    expect((await call(ctx, project.id, { name: "a".repeat(100) }, admin)).statusCode).toBe(200);
+  });
+
+  it.each([
+    ["Owner", owner],
+    ["Member", member],
+    ["Observer", observer],
+    ["a person in no project", loner],
+  ])("refuses %s with 403 and changes nothing", async (_who, user) => {
+    const { ctx, project } = seed();
+    const res = await call(ctx, project.id, { name: "Hacked" }, user);
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: "forbidden" });
+    expect(project.name).toBe("Site");
+  });
+
+  it("answers 401 without a session", async () => {
+    const { ctx, project } = seed();
+    expect((await call(ctx, project.id, { name: "X" })).statusCode).toBe(401);
+  });
+
+  it.each([
+    ["an empty name", { name: "" }],
+    ["a blank name", { name: "   " }],
+    ["a name of 101 characters", { name: "a".repeat(101) }],
+    ["a name that is not text", { name: 5 }],
+    ["no name", {}],
+  ])("answers 400 for %s and changes nothing", async (_label, payload) => {
+    const { ctx, project } = seed();
+    const res = await call(ctx, project.id, payload, admin);
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: "validation_error" });
+    expect(project.name).toBe("Site");
+  });
+
+  it("answers 400 for an id that is not a uuid", async () => {
+    const { ctx } = seed();
+    const res = await call(ctx, "not-a-uuid", { name: "X" }, admin);
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: "validation_error" });
+  });
+
+  it("answers 404 for a project that does not exist", async () => {
+    const { ctx } = seed();
+    const res = await call(ctx, randomUUID(), { name: "X" }, admin);
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: "not_found" });
+  });
+
+  it("answers 409 for an archived project and changes nothing", async () => {
+    const { ctx, project } = seed({ archivedAt: new Date("2026-11-10T00:00:00Z") });
+    const res = await call(ctx, project.id, { name: "X" }, admin);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: "conflict" });
+    expect(project.name).toBe("Site");
+  });
+
+  it("refuses a request from another origin", async () => {
+    const { ctx, project } = seed();
+    const res = await call(ctx, project.id, { name: "X" }, admin, { origin: "https://evil.example.com" });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toEqual({ error: "forbidden_origin" });
+    expect(project.name).toBe("Site");
+  });
+
+  it("answers 500 without details when the store fails", async () => {
+    const ctx = setup({ failWith: new Error("connection string leaked") });
+    const res = await call(ctx, randomUUID(), { name: "X" }, admin);
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toEqual({ error: "internal_error" });
   });
 });

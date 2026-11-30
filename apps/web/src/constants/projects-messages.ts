@@ -73,3 +73,32 @@ export const PROJECT_PAGE_MESSAGES = {
   ARCHIVED_NOTE: "This project is archived and read-only.",
   BACK: "Back to projects",
 } as const;
+
+/** RenameProjectDialog: the form behind the pencil in the project header. */
+export const RENAME_PROJECT_MESSAGES = {
+  TRIGGER: "Rename project",
+  TITLE: "Rename project",
+  HINT: "The new name shows in the sidebar and the Projects list.",
+  NAME_LABEL: "Project name",
+  SUBMIT: "Save",
+  CANCEL: "Cancel",
+  NAME_REQUIRED: "Enter a project name.",
+  NAME_TOO_LONG: (max: number) => `Use ${max} characters or fewer.`,
+  FAILED_INVALID: "The server did not accept this name. Check it and try again.",
+  FAILED_FORBIDDEN: "Only the Super Admin can rename projects.",
+  FAILED_NOT_FOUND: "This project no longer exists. Close this window and the list will refresh.",
+  FAILED_ARCHIVED: "This project is archived and read-only. Restore it to rename it.",
+  FAILED_OTHER: "We could not rename the project. Check your connection and try again.",
+} as const;
+
+/** Sidebar: the project list. */
+export const SIDEBAR_PROJECTS_MESSAGES = {
+  LABEL: "Your projects",
+  FILTER: "Filter projects",
+  NO_MATCH: "No project matches",
+  STALE: "Could not refresh the list. Showing the last one.",
+  LOADING: "Loading projects",
+  EMPTY: "No projects yet",
+  FAILED: "We could not load your projects.",
+  RETRY: "Try again",
+} as const;

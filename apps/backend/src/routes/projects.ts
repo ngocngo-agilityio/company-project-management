@@ -4,11 +4,13 @@ import {
   can,
   createProjectRequestSchema,
   projectIdParamSchema,
+  updateProjectRequestSchema,
   HTTP_STATUS,
   type ApiError,
   type CreateProjectResponse,
   type ProjectArchiveResponse,
   type ProjectListResponse,
+  type UpdateProjectResponse,
 } from "@board/shared";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import type { ProjectStore, StoredUser } from "../types/index.js";
@@ -83,6 +85,40 @@ export const projectsPlugin: FastifyPluginAsync<ProjectsOptions> = async (app, {
         }))
         .sort((a, b) => compareNames(a.name, b.name));
       return { projects };
+    },
+  );
+
+  app.patch(
+    API_ROUTES.PROJECT,
+    { config: { access: "project:update" } },
+    async (request, reply): Promise<UpdateProjectResponse | ApiError> => {
+      const user = await currentUser(request, reply);
+      if (!user) return reply.code(HTTP_STATUS.UNAUTHORIZED).send({ error: API_ERROR.UNAUTHORIZED });
+      // The access hook already refused others; check again so the rule also holds if the hook changes.
+      if (!user.isSuperAdmin || !can("SUPER_ADMIN", "project:update")) {
+        return reply.code(HTTP_STATUS.FORBIDDEN).send({ error: API_ERROR.FORBIDDEN });
+      }
+      const params = projectIdParamSchema.safeParse(request.params);
+      if (!params.success) {
+        return reply
+          .code(HTTP_STATUS.BAD_REQUEST)
+          .send({ error: API_ERROR.VALIDATION_ERROR, message: validationMessage(params.error) });
+      }
+      const body = updateProjectRequestSchema.safeParse(request.body);
+      if (!body.success) {
+        return reply
+          .code(HTTP_STATUS.BAD_REQUEST)
+          .send({ error: API_ERROR.VALIDATION_ERROR, message: validationMessage(body.error) });
+      }
+      const result = await store.rename(params.data.id, body.data.name);
+      if (result === "not_found") return reply.code(HTTP_STATUS.NOT_FOUND).send({ error: API_ERROR.NOT_FOUND });
+      if (result === "archived") {
+        return reply.code(HTTP_STATUS.CONFLICT).send({
+          error: API_ERROR.CONFLICT,
+          message: "An archived project is read-only.",
+        });
+      }
+      return { id: params.data.id, name: body.data.name };
     },
   );
 
