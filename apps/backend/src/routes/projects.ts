@@ -14,7 +14,7 @@ import {
 } from "@board/shared";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import type { ProjectStore, StoredUser } from "../types/index.js";
-import { compareNames, validationMessage } from "../utils/index.js";
+import { compareProjects, validationMessage } from "../utils/index.js";
 
 export interface ProjectsOptions {
   store: ProjectStore;
@@ -83,13 +83,7 @@ export const projectsPlugin: FastifyPluginAsync<ProjectsOptions> = async (app, {
           openCardCount: 0,
           overdueCardCount: 0,
         }))
-        // Same name: oldest first, then id, so the order never changes between two loads.
-        .sort(
-          (a, b) =>
-            compareNames(a.name, b.name) ||
-            a.createdAt.localeCompare(b.createdAt) ||
-            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-        );
+        .sort(compareProjects);
       return { projects };
     },
   );

@@ -1,4 +1,5 @@
 export * from "./compare-names.js";
+export * from "./compare-projects.js";
 export * from "./db-guard.js";
 export * from "./origin.js";
 export * from "./route-access.js";

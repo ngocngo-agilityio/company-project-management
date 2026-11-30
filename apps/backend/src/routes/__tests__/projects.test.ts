@@ -266,6 +266,28 @@ describe("GET /api/projects", () => {
     expect(ids.indexOf(older) + 1).toBe(ids.indexOf(newer));
   });
 
+  it("orders projects with the same name and creation date by id", async () => {
+    const ctx = setup();
+    const post = async () =>
+      ctx.app.inject({
+        method: "POST",
+        url: "/api/projects",
+        headers: { cookie: await ctx.cookieFor(admin) },
+        payload: { name: "Twin", ownerId: owner.id },
+      });
+    const first = (await post()).json<{ id: string }>().id;
+    const second = (await post()).json<{ id: string }>().id;
+    const at = new Date("2026-01-01T00:00:00Z");
+    for (const p of ctx.projects) p.createdAt = at;
+    const res = await ctx.app.inject({
+      method: "GET",
+      url: "/api/projects",
+      headers: { cookie: await ctx.cookieFor(admin) },
+    });
+    const ids = projectListResponseSchema.parse(res.json()).projects.map((p) => p.id);
+    expect(ids).toEqual([first, second].sort());
+  });
+
   it("adds the board count, the member count, the avatar preview and zero card placeholders", async () => {
     const ctx = setup();
     await seedTwoProjects(ctx);
