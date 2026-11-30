@@ -1,13 +1,18 @@
+import type { ProjectListResponse } from "@board/shared";
 import { Alert, Badge, Button, Skeleton } from "@board/ui";
 import { useMe, useProjects, useRestoreProject } from "../api";
 import { CreateProjectDialog, ProjectCard, ProjectCardSkeleton } from "../components";
 import { PROJECTS_MESSAGES as MSG } from "../constants";
+import { projectMeta, sameNameIds } from "../utils";
+
+type ListedProject = ProjectListResponse["projects"][number];
 
 const gridStyles = "grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))]";
 
 /** Super Admin only: archived projects with Restore. Everyone else never sees archived projects. */
-function ArchivedProjects({ projects }: { projects: { id: string; name: string }[] }) {
+function ArchivedProjects({ projects }: { projects: ListedProject[] }) {
   const restore = useRestoreProject();
+  const sameName = sameNameIds(projects);
   return (
     <section aria-labelledby="archived-projects-title" className="flex flex-col gap-3">
       <h2 id="archived-projects-title" className="font-display text-heading-2">
@@ -37,7 +42,12 @@ function ArchivedProjects({ projects }: { projects: { id: string; name: string }
             <tbody>
               {projects.map((project) => (
                 <tr key={project.id} className="border-b border-line last:border-b-0 hover:bg-tile">
-                  <td className="px-3.5 py-2.5">{project.name}</td>
+                  <td className="px-3.5 py-2.5">
+                    {project.name}
+                    {sameName.has(project.id) ? (
+                      <span className="block text-caption text-ink-muted">{projectMeta(project)}</span>
+                    ) : null}
+                  </td>
                   <td className="px-3.5 py-2.5">
                     <Badge>{MSG.ARCHIVED}</Badge>
                   </td>
@@ -93,6 +103,7 @@ export function Projects() {
   const all = projects.data?.projects ?? [];
   const active = all.filter((project) => project.archivedAt === null);
   const archived = all.filter((project) => project.archivedAt !== null);
+  const sameNameActive = sameNameIds(active);
 
   let body;
   if (projects.isPending) {
@@ -131,7 +142,12 @@ export function Projects() {
     body = (
       <ul aria-label={MSG.LIST_LABEL} className={gridStyles}>
         {active.map((project) => (
-          <ProjectCard key={project.id} project={project} canArchive={isSuperAdmin} />
+          <ProjectCard
+            key={project.id}
+            project={project}
+            canArchive={isSuperAdmin}
+            showMeta={sameNameActive.has(project.id)}
+          />
         ))}
       </ul>
     );

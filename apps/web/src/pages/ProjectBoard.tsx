@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { useMe, useProjects } from "../api";
 import { NotFound, RenameProjectDialog } from "../components";
 import { PROJECT_PAGE_MESSAGES as PAGE, PROJECTS_MESSAGES as MSG, ROLE_LABELS } from "../constants";
+import { projectMeta } from "../utils";
 
 /**
  * Temporary page behind "Open board": the board screen does not exist yet. It reads the person's project
@@ -47,6 +48,7 @@ export function ProjectBoard() {
           <RenameProjectDialog projectId={project.id} currentName={project.name} />
         ) : null}
       </div>
+      <p className="text-body-small text-ink-muted">{projectMeta(project)}</p>
       <p className="text-body-small text-ink-muted">Your role: {ROLE_LABELS[project.role]}</p>
       {project.archivedAt ? <Badge className="self-start">{PAGE.ARCHIVED_NOTE}</Badge> : null}
       <p className="text-body text-ink-muted">{PAGE.COMING_SOON}</p>

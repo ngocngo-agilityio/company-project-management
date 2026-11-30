@@ -289,6 +289,55 @@ describe("Create project dialog", () => {
   });
 });
 
+describe("Projects with the same name", () => {
+  const owner = (name: string) => ({ members: [{ id: ME_ID, name, avatarUrl: null }] });
+
+  it("tells cards with the same name apart by owner and month, and only those", async () => {
+    mockApi(true, {
+      projects: () =>
+        Response.json({
+          projects: [
+            project("Launch", "SUPER_ADMIN", null, { ...owner("Lan Nguyen"), createdAt: "2026-03-05T10:00:00.000Z" }),
+            project("launch", "SUPER_ADMIN", null, { ...owner("Quang Tran"), createdAt: "2026-11-05T10:00:00.000Z" }),
+            project("Site", "SUPER_ADMIN"),
+          ],
+        }),
+    });
+    renderScreen();
+    const list = await screen.findByRole("list", { name: "Your projects" });
+    expect(within(list).getByText("Lan Nguyen · Mar 2026")).toBeInTheDocument();
+    expect(within(list).getByText("Quang Tran · Nov 2026")).toBeInTheDocument();
+    expect(within(list).getAllByText(/ · /)).toHaveLength(2);
+  });
+
+  it("warns, without blocking, when the name is taken in the create dialog", async () => {
+    const create = vi.fn(() => Response.json({}, { status: 500 }));
+    mockApi(true, { create, projects: () => Response.json({ projects: [project("Launch", "SUPER_ADMIN")] }) });
+    renderScreen();
+    await screen.findByRole("heading", { level: 2, name: "Launch" });
+    await userEvent.click(screen.getByRole("button", { name: "Create project" }));
+    const dialog = await screen.findByRole("dialog", { name: "New project" });
+    const name = within(dialog).getByLabelText("Project name");
+
+    await userEvent.type(name, "Brand new");
+    expect(within(dialog).queryByText(/already exists/)).not.toBeInTheDocument();
+
+    await userEvent.clear(name);
+    await userEvent.type(name, "  LAUNCH ");
+    expect(
+      await within(dialog).findByText("A project with this name already exists. You can still save."),
+    ).toBeVisible();
+    expect(name).not.toHaveAttribute("aria-invalid");
+    expect(within(dialog).getByRole("button", { name: "Create project" })).toBeEnabled();
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Owner" })).toHaveTextContent("Quang Tran"),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  });
+});
+
 describe("Archive and restore", () => {
   /** Server state in a variable: the list answers what the last archive or restore left behind. */
   function setupArchiveApi(opts: { action?: (url: string) => Response } = {}) {

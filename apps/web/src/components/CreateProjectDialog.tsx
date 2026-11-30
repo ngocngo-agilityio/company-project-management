@@ -11,8 +11,10 @@ import {
   Skeleton,
 } from "@board/ui";
 import { useRef, useState, type FormEvent } from "react";
-import { ApiRequestError, useActivePeople, useCreateProject, useMe } from "../api";
+import { ApiRequestError, useActivePeople, useCreateProject, useMe, useProjects } from "../api";
 import { CREATE_PROJECT_MESSAGES as MSG } from "../constants";
+import { hasProjectNamed } from "../utils";
+import { SameNameNotice } from "./SameNameNotice";
 
 const fieldLabelStyles = "text-caption tracking-wide text-ink-muted uppercase";
 
@@ -28,6 +30,7 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
   const { data: me } = useMe();
   const people = useActivePeople();
   const create = useCreateProject();
+  const projects = useProjects();
   const [name, setName] = useState("");
   const [pickedOwner, setPickedOwner] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -48,6 +51,8 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
         ? MSG.NAME_REQUIRED
         : MSG.NAME_TOO_LONG(PROJECT_NAME_MAX)
       : null;
+  // A soft warning, never a block: names are not unique. It uses the list already loaded, archived projects too.
+  const sameName = nameError === null && hasProjectNamed(projects.data?.projects ?? [], name);
   const ownerError = submitted && failedFields.has("ownerId") ? MSG.OWNER_REQUIRED : null;
 
   function handleSubmit(event: FormEvent) {
@@ -75,12 +80,16 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
           placeholder={MSG.NAME_PLACEHOLDER}
           value={name}
           invalid={nameError !== null}
-          aria-describedby={nameError ? "project-name-error" : undefined}
+          aria-describedby={nameError || sameName ? "project-name-hint" : undefined}
           onChange={(event) => setName(event.target.value)}
         />
-        {/* Always takes one line, so showing or clearing the error never moves the fields below. */}
-        <p id={nameError ? "project-name-error" : undefined} className="min-h-4 text-body-small leading-4 text-danger">
-          {nameError}
+        {/* Takes one line even when empty, so an error or the warning rarely moves the fields below. */}
+        <p
+          id={nameError || sameName ? "project-name-hint" : undefined}
+          aria-live="polite"
+          className={`min-h-4 text-body-small leading-4 ${nameError ? "text-danger" : "text-warning"}`}
+        >
+          {nameError ?? (sameName ? <SameNameNotice /> : null)}
         </p>
       </div>
 

@@ -37,6 +37,9 @@ export const PROJECTS_MESSAGES = {
   moreMembers: (count: number) => `${count} more ${count === 1 ? "member" : "members"}`,
 } as const;
 
+/** Shown under the name field when another project already has it. It never blocks saving. */
+export const SAME_NAME_WARNING = "A project with this name already exists. You can still save.";
+
 /** CreateProjectDialog: labels, hints and errors. */
 export const CREATE_PROJECT_MESSAGES = {
   TITLE: "New project",

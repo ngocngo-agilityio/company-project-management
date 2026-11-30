@@ -6,9 +6,12 @@ export function projectInitials(name: string): string {
   return (first + last).toUpperCase();
 }
 
-/** Stable 0..5 from the name, so a project keeps its colour. */
-export function projectColorIndex(name: string): number {
+/**
+ * Stable 0..5 from the project id, so a project keeps its colour when it is renamed and two projects
+ * with the same name usually get different colours (there are only 6).
+ */
+export function projectColorIndex(id: string): number {
   let sum = 0;
-  for (const ch of name) sum += ch.codePointAt(0) ?? 0;
+  for (const ch of id) sum += ch.codePointAt(0) ?? 0;
   return sum % 6;
 }

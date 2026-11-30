@@ -121,4 +121,34 @@ describe("Sidebar project list", () => {
     await screen.findByRole("link", { name: /Launch/ });
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
+  it("tells rows with the same name apart by owner and month, and only those", async () => {
+    const by = (name: string, createdAt: string) => ({
+      members: [{ id: ME.id, name, avatarUrl: null }],
+      createdAt,
+    });
+    renderAt("/projects", () =>
+      Promise.resolve(
+        Response.json({
+          projects: [
+            { ...project(LAUNCH, "Launch"), ...by("Lan Nguyen", "2026-03-05T10:00:00.000Z") },
+            { ...project(SITE, "launch "), ...by("Quang Tran", "2026-11-05T10:00:00.000Z") },
+            project("a1c1c2f9-5b0e-4f3a-9a53-3f0c2d9d1a55", "Brand"),
+          ],
+        }),
+      ),
+    );
+    const nav = await screen.findByRole("navigation", { name: "Your projects" });
+    expect(await within(nav).findByText("Lan Nguyen · Mar 2026")).toBeInTheDocument();
+    expect(within(nav).getByText("Quang Tran · Nov 2026")).toBeInTheDocument();
+    expect(within(nav).getAllByText(/ · /)).toHaveLength(2);
+    expect(within(nav).getByRole("link", { name: "Brand" })).toBeInTheDocument();
+  });
+
+  it("gives two projects with the same name different ids in their links", async () => {
+    renderAt("/projects", () =>
+      Promise.resolve(Response.json({ projects: [project(LAUNCH, "Launch"), project(SITE, "Launch")] })),
+    );
+    const links = await screen.findAllByRole("link", { name: /Launch/ });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([`/projects/${LAUNCH}`, `/projects/${SITE}`]);
+  });
 });

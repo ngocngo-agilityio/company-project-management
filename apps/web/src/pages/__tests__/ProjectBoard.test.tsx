@@ -23,13 +23,16 @@ const listed = {
 const ME = { id: MEMBER_ID, email: "a@example.com", name: "Quang Tran", avatarUrl: null };
 
 /** `projects` answers the list; `me` decides who is signed in; `patch` answers the rename call. */
-function renderAs(path: string, opts: { isSuperAdmin: boolean; list?: object; patch?: (body: unknown) => Response }) {
+function renderAs(
+  path: string,
+  opts: { isSuperAdmin: boolean; list?: object; projects?: object[]; patch?: (body: unknown) => Response },
+) {
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
     if (url.endsWith("/api/me")) return Promise.resolve(Response.json({ ...ME, isSuperAdmin: opts.isSuperAdmin }));
     if (init?.method === "PATCH") {
       return Promise.resolve(opts.patch?.(JSON.parse(String(init.body))) ?? new Response(null, { status: 500 }));
     }
-    return Promise.resolve(Response.json({ projects: [opts.list ?? listed] }));
+    return Promise.resolve(Response.json({ projects: opts.projects ?? [opts.list ?? listed] }));
   });
   vi.stubGlobal("fetch", fetchMock);
   mount(path);
@@ -163,5 +166,35 @@ describe("Rename project", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+  it("warns, without blocking, when another project has the name; not for the unchanged name", async () => {
+    renderAs(`/projects/${PROJECT_ID}`, {
+      isSuperAdmin: true,
+      projects: [listed, { ...listed, id: "9c1c2f9e-5b0e-4f3a-9a53-3f0c2d9d1a44", name: "Site" }],
+    });
+    const dialog = await open();
+    const input = within(dialog).getByLabelText("Project name");
+    expect(within(dialog).queryByText(/already exists/)).not.toBeInTheDocument();
+    await userEvent.clear(input);
+    await userEvent.type(input, " site");
+    expect(await within(dialog).findByText(/already exists/)).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
+    await userEvent.clear(input);
+    await userEvent.type(input, "Launch");
+    expect(within(dialog).queryByText(/already exists/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Project header", () => {
+  it("shows the owner and the month the project was created", async () => {
+    renderAs(`/projects/${PROJECT_ID}`, {
+      isSuperAdmin: false,
+      list: {
+        ...listed,
+        createdAt: "2026-03-05T10:00:00.000Z",
+        members: [{ id: MEMBER_ID, name: "Lan Nguyen", avatarUrl: null }],
+      },
+    });
+    expect(await screen.findByText("Lan Nguyen · Mar 2026")).toBeInTheDocument();
   });
 });

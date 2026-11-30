@@ -83,6 +83,35 @@ test("@real a Super Admin renames a project and sees the new name in the sidebar
   await expect(page.getByRole("heading", { level: 2, name: renamed })).toBeVisible();
 });
 
+test("@real two projects with the same name are warned about, kept apart and both listed", async ({ page }) => {
+  await signInAsSuperAdmin(page);
+  const name = `Twin ${randomUUID().slice(0, 8)}`;
+
+  async function create() {
+    await page.getByRole("button", { name: "Create project" }).first().click();
+    await page.getByRole("dialog").getByLabel("Project name").fill(name);
+    return page.getByRole("dialog");
+  }
+
+  const first = await create();
+  await expect(first.getByText(/already exists/)).toHaveCount(0);
+  await first.getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // The second one gets a warning but is still saved.
+  const second = await create();
+  await expect(second.getByText("A project with this name already exists. You can still save.")).toBeVisible();
+  await second.getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2, name })).toHaveCount(2);
+
+  // The sidebar gives each row a second line, so the two can be told apart.
+  await openMenuIfCollapsed(page);
+  const rows = page.getByRole("navigation", { name: "Your projects" }).getByRole("link", { name: new RegExp(name) });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText(/ · [A-Z][a-z]{2} \d{4}$/);
+});
+
 test("@real a person who is not signed in is sent to /login", async ({ page }) => {
   await page.goto("/projects");
   await expect(page).toHaveURL(/\/login$/);

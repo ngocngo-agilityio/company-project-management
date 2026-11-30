@@ -2,7 +2,7 @@ import { WEB_ROUTES, type ProjectListResponse } from "@board/shared";
 import { Avatar, Button } from "@board/ui";
 import { generatePath, Link } from "react-router";
 import { PROJECTS_MESSAGES as MSG, ROLE_LABELS } from "../constants";
-import { projectColorIndex, projectInitials } from "../utils";
+import { projectColorIndex, projectInitials, projectMeta } from "../utils";
 import { ArchiveProjectDialog } from "./ArchiveProjectDialog";
 
 type Project = ProjectListResponse["projects"][number];
@@ -21,19 +21,31 @@ function Stat({ value, label, alert = false }: { value: number; label: string; a
 }
 
 /** One active project: initials, name, my role, counts, the first members and its buttons. */
-export function ProjectCard({ project, canArchive }: { project: Project; canArchive: boolean }) {
+export function ProjectCard({
+  project,
+  canArchive,
+  showMeta = false,
+}: {
+  project: Project;
+  canArchive: boolean;
+  /** True when another project has the same name: the card then says who owns it and when it was created. */
+  showMeta?: boolean;
+}) {
   const more = project.memberCount - project.members.length;
   return (
     <li className="flex flex-col gap-3.5 rounded-12 border border-line bg-surface p-4.5 shadow-sm">
       <div className="flex items-center gap-3">
         <span
           aria-hidden="true"
-          className={`flex size-10.5 shrink-0 items-center justify-center rounded-12 font-display font-bold text-on-avatar ${PIC_COLORS[projectColorIndex(project.name)]}`}
+          className={`flex size-10.5 shrink-0 items-center justify-center rounded-12 font-display font-bold text-on-avatar ${PIC_COLORS[projectColorIndex(project.id)]}`}
         >
           {projectInitials(project.name)}
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-heading-3">{project.name}</h2>
+          <h2 className="truncate font-display text-heading-3" title={project.name}>
+            {project.name}
+          </h2>
+          {showMeta ? <p className="truncate text-body-small text-ink-muted">{projectMeta(project)}</p> : null}
           <p className="text-body-small text-ink-muted">Your role: {ROLE_LABELS[project.role]}</p>
         </div>
       </div>

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { generatePath, NavLink } from "react-router";
 import { useLogout, useMe, useProjects } from "../api";
 import { SIDEBAR_PROJECTS_MESSAGES as PMSG, SIGN_OUT_FAILED_MESSAGE } from "../constants";
-import { projectColorIndex, projectInitials } from "../utils";
+import { projectColorIndex, projectInitials, projectMeta, sameNameIds } from "../utils";
 
 const NAV_ITEMS: { to: string; label: string; icon: LucideIcon }[] = [
   { to: WEB_ROUTES.PROJECTS, label: "Projects", icon: LayoutGrid },
@@ -34,6 +34,8 @@ function SidebarProjects({ onNavigate }: { onNavigate?: () => void }) {
   const [query, setQuery] = useState("");
   const active = projects.data?.projects.filter((project) => !project.archivedAt) ?? [];
   const needle = query.trim().toLocaleLowerCase();
+  // Rows that share a name get a second line (owner and month), so they can be told apart.
+  const sameName = sameNameIds(active);
   const shown = needle ? active.filter((project) => project.name.toLocaleLowerCase().includes(needle)) : active;
   return (
     <nav aria-label={PMSG.LABEL} className="flex min-h-40 flex-1 flex-col gap-1">
@@ -73,16 +75,21 @@ function SidebarProjects({ onNavigate }: { onNavigate?: () => void }) {
               key={project.id}
               to={generatePath(WEB_ROUTES.PROJECT, { projectId: project.id })}
               onClick={onNavigate}
-              title={project.name}
-              className={navLinkStyles}
+              title={sameName.has(project.id) ? `${project.name} · ${projectMeta(project)}` : project.name}
+              className={`${navLinkStyles} py-1`}
             >
               <span
                 aria-hidden="true"
-                className={`flex size-6 shrink-0 items-center justify-center rounded-7 text-caption font-bold text-on-avatar ${PIC_COLORS[projectColorIndex(project.name)]}`}
+                className={`flex size-6 shrink-0 items-center justify-center rounded-7 text-caption font-bold text-on-avatar ${PIC_COLORS[projectColorIndex(project.id)]}`}
               >
                 {projectInitials(project.name)}
               </span>
-              <span className="truncate">{project.name}</span>
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate">{project.name}</span>
+                {sameName.has(project.id) ? (
+                  <span className="truncate text-caption font-normal text-ink-muted">{projectMeta(project)}</span>
+                ) : null}
+              </span>
             </NavLink>
           ))
         )}
