@@ -6,6 +6,7 @@ import type {
   AuthStore,
   CreatedProject,
   InvitationStore,
+  MemberStore,
   PeopleStore,
   ProjectStore,
   StoredInvitation,
@@ -146,6 +147,55 @@ export function makeProjectStore(users: StoredUser[], opts: { failWith?: Error }
   return { store, projects, memberships, created };
 }
 
+/**
+ * In-memory MemberStore over the same project and membership arrays as the project store, with the same
+ * rules as the database one: not found, then archived, then last Owner. `failWith` makes it throw.
+ */
+export function makeMemberStore(
+  users: StoredUser[],
+  projects: StoredProject[],
+  memberships: { projectId: string; userId: string; role: "OWNER" | "MEMBER" | "OBSERVER" }[],
+  opts: { failWith?: Error } = {},
+): MemberStore {
+  const toMember = (m: (typeof memberships)[number]) => {
+    const user = users.find((u) => u.id === m.userId)!;
+    return { userId: user.id, name: user.name, email: user.email, avatarUrl: user.avatarUrl, role: m.role };
+  };
+  /** Shared checks of `changeRole` and `removeMember`. */
+  const guard = (projectId: string, userId: string, takesOwnerAway: (role: string) => boolean) => {
+    if (opts.failWith) throw opts.failWith;
+    const project = projects.find((p) => p.id === projectId);
+    const target = memberships.find((m) => m.projectId === projectId && m.userId === userId);
+    if (!project || !target) return "not_found" as const;
+    if (project.archivedAt !== null) return "archived" as const;
+    const owners = memberships.filter((m) => m.projectId === projectId && m.role === "OWNER").length;
+    if (takesOwnerAway(target.role) && owners <= 1) return "last_owner" as const;
+    return target;
+  };
+  return {
+    async listMembers(projectId) {
+      if (opts.failWith) throw opts.failWith;
+      if (!projects.some((p) => p.id === projectId)) return null;
+      return memberships.filter((m) => m.projectId === projectId).map(toMember);
+    },
+    async findRole(projectId, userId) {
+      return memberships.find((m) => m.projectId === projectId && m.userId === userId)?.role ?? null;
+    },
+    async changeRole(projectId, userId, role) {
+      const target = guard(projectId, userId, (current) => current === "OWNER" && role !== "OWNER");
+      if (typeof target === "string") return { result: target };
+      target.role = role;
+      return { result: "ok", member: toMember(target) };
+    },
+    async removeMember(projectId, userId) {
+      const target = guard(projectId, userId, (current) => current === "OWNER");
+      if (typeof target === "string") return target;
+      memberships.splice(memberships.indexOf(target), 1);
+      return "ok";
+    },
+  };
+}
+
 /** Returns the full user rows, Google id included, so a route that spreads a row would leak it in tests. */
 export function makePeopleStore(users: StoredUser[]): PeopleStore {
   return {
@@ -223,6 +273,7 @@ export function setupApp(users: StoredUser[], opts: { failWith?: Error } = {}) {
       projects: projectData.store,
       people: makePeopleStore(users),
       invitations: invitationData.store,
+      members: makeMemberStore(users, projectData.projects, projectData.memberships, opts),
       google: noGoogle,
       crossSite: true,
       now: () => NOW,
