@@ -13,7 +13,6 @@ function ArchivedProjects({ projects }: { projects: { id: string; name: string }
       <h2 id="archived-projects-title" className="font-display text-heading-2">
         {MSG.ARCHIVED_SECTION}
       </h2>
-      {restore.isError ? <Alert title={MSG.RESTORE_FAILED_TITLE}>{MSG.RESTORE_FAILED_TEXT}</Alert> : null}
       {projects.length === 0 ? (
         <p className="rounded-9 border border-dashed border-line p-7 text-center text-body-small text-ink-muted">
           {MSG.ARCHIVED_EMPTY}
