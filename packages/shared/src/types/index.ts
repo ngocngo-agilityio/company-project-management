@@ -14,3 +14,7 @@ export * from "./project-archive-response.js";
 export * from "./create-invitation-request.js";
 export * from "./invitation-response.js";
 export * from "./invitation-id-param.js";
+export * from "./project-member-param.js";
+export * from "./update-member-request.js";
+export * from "./project-member.js";
+export * from "./project-member-list-response.js";

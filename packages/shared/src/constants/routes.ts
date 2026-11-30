@@ -17,6 +17,10 @@ export const API_ROUTES = {
   PROJECT: "/api/projects/:id",
   PROJECT_ARCHIVE: "/api/projects/:id/archive",
   PROJECT_RESTORE: "/api/projects/:id/restore",
+  /** `GET` lists the members of a project (any member or the Super Admin). */
+  PROJECT_MEMBERS: "/api/projects/:id/members",
+  /** `PATCH` changes a role, `DELETE` removes a member or lets the person leave. */
+  PROJECT_MEMBER: "/api/projects/:id/members/:userId",
   PEOPLE: "/api/people",
   /** `GET` lists, `POST` creates an invitation that has no project. Super Admin only. */
   INVITATIONS: "/api/invitations",
