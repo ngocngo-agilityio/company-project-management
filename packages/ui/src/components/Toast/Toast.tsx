@@ -1,32 +1,37 @@
-import { CircleCheck, Info, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import { ToastContext, type ToastApi, type ToastInput } from "../../lib/toast-context";
 import { Button } from "../Button/Button";
 
-/** A toast closes itself after this long, unless the pointer or focus is on it. */
-export const TOAST_DURATION_MS = 5000;
+/** A toast closes itself after this long, unless the pointer or focus is on it. Errors never do. */
+export const TOAST_DURATION_MS = 6000;
 /** The newest toasts stay; older ones go when there are more than this. */
 export const TOAST_MAX = 3;
 
 type ToastEntry = ToastInput & { id: string };
 
+// Whole class names, so Tailwind sees them. The bar and the icon say the tone, so colour is never alone.
 const toneStyles = {
-  success: { icon: CircleCheck, className: "text-success" },
-  neutral: { icon: Info, className: "text-ink-muted" },
+  success: { icon: CircleCheck, iconClass: "text-success", barClass: "border-l-success" },
+  neutral: { icon: Info, iconClass: "text-ink-muted", barClass: "border-l-ink-muted" },
+  error: { icon: CircleAlert, iconClass: "text-danger", barClass: "border-l-danger" },
 } as const;
 
 function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: (id: string) => void }) {
   const [paused, setPaused] = useState(false);
   const { id } = toast;
+  const tone = toast.tone ?? "success";
+  const isError = tone === "error";
 
   useEffect(() => {
-    if (paused) return;
+    // An error waits for the person to close it: it may be the only sign that something went wrong.
+    if (paused || isError) return;
     const timer = setTimeout(() => onDismiss(id), TOAST_DURATION_MS);
     return () => clearTimeout(timer);
-  }, [paused, id, onDismiss]);
+  }, [paused, isError, id, onDismiss]);
 
-  const { icon: Icon, className: iconClass } = toneStyles[toast.tone ?? "success"];
+  const { icon: Icon, iconClass, barClass } = toneStyles[tone];
   const leave = (event: FocusEvent<HTMLDivElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
   };
@@ -34,15 +39,18 @@ function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: (id: st
   return (
     // Hover and focus only pause the timer. Everything you can do is a real button inside.
     <div
-      role="status"
-      className="pointer-events-auto flex items-center gap-2.5 rounded-12 border border-line bg-surface p-3 text-ink shadow-lg"
+      role={isError ? "alert" : "status"}
+      className={cn(
+        "pointer-events-auto flex animate-toast-rise items-center gap-3 rounded-12 border border-l-4 border-line bg-surface p-3.5 text-ink shadow-lg motion-reduce:animate-none min-[900px]:animate-toast-slide",
+        barClass,
+      )}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={leave}
     >
-      <Icon aria-hidden="true" className={cn("size-4.5 shrink-0", iconClass)} />
-      <p className="min-w-0 flex-1 text-body-small break-words">{toast.title}</p>
+      <Icon aria-hidden="true" className={cn("size-5 shrink-0", iconClass)} />
+      <p className="min-w-0 flex-1 text-body break-words">{toast.title}</p>
       {toast.action ? (
         <Button
           variant="ghost"
@@ -63,7 +71,8 @@ function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: (id: st
 }
 
 /**
- * Holds the toasts and draws them: bottom right on desktop, bottom centre under 900px.
+ * Holds the toasts and draws them: top right on desktop, below the top bar and the page title so the buttons
+ * there stay clickable; bottom centre under 900px, where nothing sits and the thumb reaches.
  * Put it once near the root. Show a toast with `useToast().show(...)`.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -84,7 +93,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <section
         aria-label="Notifications"
-        className="pointer-events-none fixed bottom-4 left-1/2 z-(--z-toast) flex w-[calc(100vw-32px)] max-w-sm -translate-x-1/2 flex-col gap-2 min-[900px]:right-4 min-[900px]:left-auto min-[900px]:translate-x-0"
+        className="pointer-events-none fixed bottom-4 left-1/2 z-(--z-toast) flex w-[calc(100vw-32px)] max-w-md -translate-x-1/2 flex-col gap-2 min-[900px]:top-32 min-[900px]:right-4 min-[900px]:bottom-auto min-[900px]:left-auto min-[900px]:translate-x-0"
       >
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />

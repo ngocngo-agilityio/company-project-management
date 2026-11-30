@@ -59,6 +59,28 @@ describe("Toast", () => {
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
+  it("announces an error at once, as an alert", () => {
+    setup({ title: "Could not restore.", tone: "error" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not restore.");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("keeps an error until it is closed", () => {
+    setup({ title: "Could not restore.", tone: "error" });
+    act(() => void vi.advanceTimersByTime(TOAST_DURATION_MS * 10));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("runs the action of an error toast and closes it", () => {
+    const onClick = vi.fn();
+    setup({ title: "Could not restore.", tone: "error", action: { label: "Try again", onClick } });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("closes from the dismiss button", () => {
     setup();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));

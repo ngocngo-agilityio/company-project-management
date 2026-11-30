@@ -175,6 +175,26 @@
   }
 }
 
+/* Toast entrance: slides in from the right on desktop, rises from the bottom under 900px. Off with reduced motion. */
+@theme {
+  --animate-toast-rise: toast-rise 200ms ease-out;
+  --animate-toast-slide: toast-slide 200ms ease-out;
+
+  @keyframes toast-rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+
+  @keyframes toast-slide {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+  }
+}
+
 @theme inline {
   --font-sans: "Figtree Variable", "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Sora Variable", "Sora", "Figtree Variable", system-ui, sans-serif;
