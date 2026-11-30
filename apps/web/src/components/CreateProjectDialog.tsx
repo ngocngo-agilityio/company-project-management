@@ -11,8 +11,9 @@ import {
   Skeleton,
 } from "@board/ui";
 import { useRef, useState, type FormEvent } from "react";
-import { ApiRequestError, useActivePeople, useCreateProject, useMe } from "../api";
+import { ApiRequestError, isNameTakenError, useActivePeople, useCreateProject, useMe, useProjects } from "../api";
 import { CREATE_PROJECT_MESSAGES as MSG } from "../constants";
+import { hasProjectNamed } from "../utils";
 
 const fieldLabelStyles = "text-caption tracking-wide text-ink-muted uppercase";
 
@@ -28,6 +29,7 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
   const { data: me } = useMe();
   const people = useActivePeople();
   const create = useCreateProject();
+  const projects = useProjects();
   const [name, setName] = useState("");
   const [pickedOwner, setPickedOwner] = useState("");
   const [submitted, setSubmitted] = useState(false);
@@ -42,17 +44,26 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
   // Nothing is flagged before the first attempt; after it, errors follow what is typed or picked.
   const parsed = createProjectRequestSchema.safeParse({ name, ownerId });
   const failedFields = new Set(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path[0]));
+  // A taken name is flagged while typing, not only after the first attempt, and it blocks the button.
+  // The server's 409 covers a name the cached list did not know yet (someone else just made it).
+  const nameTaken = hasProjectNamed(projects.data?.projects ?? [], name) || isNameTakenError(create.error);
   const nameError =
     submitted && failedFields.has("name")
       ? name.trim() === ""
         ? MSG.NAME_REQUIRED
         : MSG.NAME_TOO_LONG(PROJECT_NAME_MAX)
-      : null;
+      : nameTaken
+        ? MSG.NAME_TAKEN
+        : null;
   const ownerError = submitted && failedFields.has("ownerId") ? MSG.OWNER_REQUIRED : null;
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setSubmitted(true);
+    if (nameTaken) {
+      nameRef.current?.focus();
+      return;
+    }
     if (!parsed.success) {
       // Put the keyboard where the problem is.
       (failedFields.has("name") ? nameRef : ownerRef).current?.focus();
@@ -76,10 +87,18 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
           value={name}
           invalid={nameError !== null}
           aria-describedby={nameError ? "project-name-error" : undefined}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+            // The server refused the old text; the new text has not been tried yet.
+            if (create.isError) create.reset();
+          }}
         />
         {/* Always takes one line, so showing or clearing the error never moves the fields below. */}
-        <p id={nameError ? "project-name-error" : undefined} className="min-h-4 text-body-small leading-4 text-danger">
+        <p
+          id={nameError ? "project-name-error" : undefined}
+          aria-live="polite"
+          className="min-h-4 text-body-small leading-4 text-danger"
+        >
           {nameError}
         </p>
       </div>
@@ -120,13 +139,15 @@ function CreateProjectForm({ onDone }: { onDone: () => void }) {
         </p>
       </div>
 
-      {create.isError ? <Alert title={failureText(create.error)} className="mt-2" /> : null}
+      {create.isError && !isNameTakenError(create.error) ? (
+        <Alert title={failureText(create.error)} className="mt-2" />
+      ) : null}
 
       <div className="mt-2 flex justify-end gap-2.5">
         <DialogClose asChild>
           <Button variant="secondary">{MSG.CANCEL}</Button>
         </DialogClose>
-        <Button type="submit" loading={create.isPending} disabled={people.isPending || people.isError}>
+        <Button type="submit" loading={create.isPending} disabled={people.isPending || people.isError || nameTaken}>
           {MSG.SUBMIT}
         </Button>
       </div>

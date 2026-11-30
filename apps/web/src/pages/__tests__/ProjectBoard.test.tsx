@@ -23,13 +23,16 @@ const listed = {
 const ME = { id: MEMBER_ID, email: "a@example.com", name: "Quang Tran", avatarUrl: null };
 
 /** `projects` answers the list; `me` decides who is signed in; `patch` answers the rename call. */
-function renderAs(path: string, opts: { isSuperAdmin: boolean; list?: object; patch?: (body: unknown) => Response }) {
+function renderAs(
+  path: string,
+  opts: { isSuperAdmin: boolean; list?: object; others?: object[]; patch?: (body: unknown) => Response },
+) {
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
     if (url.endsWith("/api/me")) return Promise.resolve(Response.json({ ...ME, isSuperAdmin: opts.isSuperAdmin }));
     if (init?.method === "PATCH") {
       return Promise.resolve(opts.patch?.(JSON.parse(String(init.body))) ?? new Response(null, { status: 500 }));
     }
-    return Promise.resolve(Response.json({ projects: [opts.list ?? listed] }));
+    return Promise.resolve(Response.json({ projects: [opts.list ?? listed, ...(opts.others ?? [])] }));
   });
   vi.stubGlobal("fetch", fetchMock);
   mount(path);
@@ -148,6 +151,43 @@ describe("Rename project", () => {
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
   });
 
+  describe("a name another project already has", () => {
+    const other = { ...listed, id: "9c1c2f9e-5b0e-4f3a-9a53-3f0c2d9d1a44", name: "Website" };
+
+    it("flags it while typing, blocks Save and sends nothing", async () => {
+      const fetchMock = renderAs(`/projects/${PROJECT_ID}`, { isSuperAdmin: true, others: [other] });
+      const dialog = await open();
+      const input = within(dialog).getByLabelText("Project name");
+      await userEvent.clear(input);
+      await userEvent.type(input, " WEBSITE");
+      expect(within(dialog).getByText("Another project already uses this name.")).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+    });
+
+    it("lets a project change the letters of its own name", async () => {
+      renderAs(`/projects/${PROJECT_ID}`, { isSuperAdmin: true, others: [other] });
+      const dialog = await open();
+      const input = within(dialog).getByLabelText("Project name");
+      await userEvent.clear(input);
+      await userEvent.type(input, "LAUNCH");
+      expect(within(dialog).queryByText("Another project already uses this name.")).not.toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
+    });
+
+    it("shows the server's name_taken under the name, not as an alert", async () => {
+      renderAs(`/projects/${PROJECT_ID}`, {
+        isSuperAdmin: true,
+        patch: () => Response.json({ error: "name_taken" }, { status: 409 }),
+      });
+      const dialog = await open();
+      await userEvent.type(within(dialog).getByLabelText("Project name"), "!");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      expect(await within(dialog).findByText("Another project already uses this name.")).toBeInTheDocument();
+      expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+
   it.each([
     [409, "This project is archived and read-only. Restore it to rename it."],
     [403, "Only the Super Admin can rename projects."],
@@ -156,7 +196,7 @@ describe("Rename project", () => {
   ])("keeps the dialog open and explains a %s", async (status, text) => {
     renderAs(`/projects/${PROJECT_ID}`, {
       isSuperAdmin: true,
-      patch: () => Response.json({ error: "x" }, { status }),
+      patch: () => Response.json({ error: status === 409 ? "conflict" : "x" }, { status }),
     });
     const dialog = await open();
     await userEvent.type(within(dialog).getByLabelText("Project name"), "!");

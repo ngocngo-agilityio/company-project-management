@@ -48,6 +48,32 @@ test("@real a Super Admin creates a project and sees it in the list", async ({ p
   await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
 });
 
+test("@real a project name cannot be used twice, in any letters, and the server agrees", async ({ page }) => {
+  await signInAsSuperAdmin(page);
+  const name = `E2E ${randomUUID().slice(0, 8)}`;
+  const create = async (text: string) => {
+    await page.getByRole("button", { name: "Create project" }).first().click();
+    await page.getByLabel("Project name").fill(text);
+  };
+
+  await create(name);
+  await page.getByRole("dialog").getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+
+  // The same name in other letters is flagged while typing and the button is blocked.
+  await create(`  ${name.toUpperCase()} `);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Another project already uses this name.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Create project" })).toBeDisabled();
+
+  // The server refuses it too, even when the page is not the one asking: no second project is made.
+  const me = await (await page.request.get("/api/me")).json();
+  const res = await page.request.post("/api/projects", { data: { name: name.toLowerCase(), ownerId: me.id } });
+  expect(res.status()).toBe(409);
+  expect((await res.json()).error).toBe("name_taken");
+});
+
 test("@real a Super Admin renames a project and sees the new name in the sidebar and the list", async ({ page }) => {
   await signInAsSuperAdmin(page);
   const id = randomUUID().slice(0, 8);
