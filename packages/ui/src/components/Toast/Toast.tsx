@@ -71,8 +71,9 @@ function ToastItem({ toast, onDismiss }: { toast: ToastEntry; onDismiss: (id: st
 }
 
 /**
- * Holds the toasts and draws them: top right on desktop, below the top bar and the page title so the buttons
- * there stay clickable; bottom centre under 900px, where nothing sits and the thumb reaches.
+ * Holds the toasts and draws them: top right on desktop, in the top bar, whose right side is empty, so one
+ * toast covers nothing and the buttons below stay clickable; bottom centre under 900px, where nothing sits
+ * and the thumb reaches. On desktop a toast is as wide as its text (at least 18rem, at most 28rem).
  * Put it once near the root. Show a toast with `useToast().show(...)`.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -93,7 +94,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <section
         aria-label="Notifications"
-        className="pointer-events-none fixed bottom-4 left-1/2 z-(--z-toast) flex w-[calc(100vw-32px)] max-w-md -translate-x-1/2 flex-col gap-2 min-[900px]:top-32 min-[900px]:right-4 min-[900px]:bottom-auto min-[900px]:left-auto min-[900px]:translate-x-0"
+        className="pointer-events-none fixed bottom-4 left-1/2 z-(--z-toast) flex w-[calc(100vw-32px)] max-w-md -translate-x-1/2 flex-col gap-2 min-[900px]:top-2 min-[900px]:right-4 min-[900px]:bottom-auto min-[900px]:left-auto min-[900px]:w-fit min-[900px]:min-w-72 min-[900px]:translate-x-0"
       >
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
