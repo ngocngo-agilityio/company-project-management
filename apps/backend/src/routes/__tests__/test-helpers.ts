@@ -1,15 +1,25 @@
 import { randomUUID } from "node:crypto";
-import { normalizeProjectName, PROJECT_MEMBER_PREVIEW_MAX, SESSION_COOKIE_NAME } from "@board/shared";
+import {
+  DEFAULT_LISTS,
+  normalizeProjectName,
+  positionBetween,
+  PROJECT_MEMBER_PREVIEW_MAX,
+  SESSION_COOKIE_NAME,
+} from "@board/shared";
 import { buildApp } from "../../app.js";
 import type { GoogleAuth } from "../../services/google.js";
 import type {
   AuthStore,
+  BoardStore,
   CreatedProject,
   InvitationStore,
   MemberStore,
   PeopleStore,
   ProjectStore,
   StoredInvitation,
+  StoredBoard,
+  StoredBoardCard,
+  StoredList,
   StoredProject,
   StoredProjectSummary,
   StoredProjectWithRole,
@@ -196,6 +206,163 @@ export function makeMemberStore(
   };
 }
 
+export interface FakeBoard {
+  id: string;
+  projectId: string;
+  name: string;
+  position: number;
+  archivedAt: Date | null;
+}
+export type FakeList = StoredList;
+export type FakeCard = StoredBoardCard & { listId: string; archivedAt: Date | null };
+
+/**
+ * In-memory BoardStore over the same project and membership arrays, with the same rules as the database
+ * one: not found, archived project, archived board, archived list, last Finished list, reorder neighbours.
+ * `failWith` makes it throw.
+ */
+export function makeBoardStore(
+  projects: StoredProject[],
+  memberships: { projectId: string; userId: string; role: "OWNER" | "MEMBER" | "OBSERVER" }[],
+  opts: { failWith?: Error } = {},
+) {
+  const boards: FakeBoard[] = [];
+  const lists: FakeList[] = [];
+  const cards: FakeCard[] = [];
+  const check = () => {
+    if (opts.failWith) throw opts.failWith;
+  };
+  const byPosition = <T extends { position: number }>(rows: T[]) => [...rows].sort((a, b) => a.position - b.position);
+  const toBoard = (board: FakeBoard): StoredBoard => ({
+    id: board.id,
+    projectId: board.projectId,
+    name: board.name,
+    lists: byPosition(lists.filter((l) => l.boardId === board.id && l.archivedAt === null)).map((l) => ({
+      id: l.id,
+      name: l.name,
+      position: l.position,
+      isFinished: l.isFinished,
+      cards: byPosition(cards.filter((c) => c.listId === l.id && c.archivedAt === null)).map(
+        ({ id, title, priority, dueDate, position }) => ({ id, title, priority, dueDate, position }),
+      ),
+    })),
+  });
+  const maxPosition = (rows: { position: number }[]) => rows.reduce((max, r) => Math.max(max, r.position), 0);
+  const renumber = (boardId: string) =>
+    byPosition(lists.filter((l) => l.boardId === boardId)).forEach((l, i) => (l.position = i + 1));
+  /** The positions of the neighbours of a drop spot, or null when they are not valid. */
+  const neighbours = (list: FakeList, move: { prevId: string | null; nextId: string | null }) => {
+    const ids = [move.prevId, move.nextId].filter((id): id is string => id !== null);
+    if (new Set(ids).size !== ids.length || ids.includes(list.id)) return null;
+    const rows = lists.filter((l) => ids.includes(l.id) && l.boardId === list.boardId && l.archivedAt === null);
+    if (rows.length !== ids.length) return null;
+    const at = (id: string | null) => (id === null ? null : rows.find((r) => r.id === id)!.position);
+    const prev = at(move.prevId);
+    const next = at(move.nextId);
+    return { prev, next };
+  };
+  const store: BoardStore = {
+    async findRole(projectId, userId) {
+      return memberships.find((m) => m.projectId === projectId && m.userId === userId)?.role ?? null;
+    },
+    async projectOfBoard(boardId) {
+      return boards.find((b) => b.id === boardId)?.projectId ?? null;
+    },
+    async projectOfList(listId) {
+      const list = lists.find((l) => l.id === listId);
+      return boards.find((b) => b.id === list?.boardId)?.projectId ?? null;
+    },
+    async getBoard(boardId) {
+      check();
+      const board = boards.find((b) => b.id === boardId);
+      return board ? toBoard(board) : null;
+    },
+    async createBoard(projectId, name) {
+      check();
+      const project = projects.find((p) => p.id === projectId);
+      if (!project) return { result: "not_found" };
+      if (project.archivedAt !== null) return { result: "archived" };
+      const board: FakeBoard = {
+        id: randomUUID(),
+        projectId,
+        name,
+        position: maxPosition(boards.filter((b) => b.projectId === projectId)) + 1,
+        archivedAt: null,
+      };
+      boards.push(board);
+      DEFAULT_LISTS.forEach((l, i) =>
+        lists.push({
+          id: randomUUID(),
+          boardId: board.id,
+          name: l.name,
+          position: i + 1,
+          isFinished: l.isFinished,
+          archivedAt: null,
+        }),
+      );
+      return { result: "ok", board: toBoard(board) };
+    },
+    async addList(boardId, { name, isFinished }) {
+      check();
+      const board = boards.find((b) => b.id === boardId);
+      if (!board) return { result: "not_found" };
+      if (projects.find((p) => p.id === board.projectId)!.archivedAt !== null) return { result: "archived" };
+      if (board.archivedAt !== null) return { result: "board_archived" };
+      const list: FakeList = {
+        id: randomUUID(),
+        boardId,
+        name,
+        isFinished,
+        position: maxPosition(lists.filter((l) => l.boardId === boardId)) + 1,
+        archivedAt: null,
+      };
+      lists.push(list);
+      return { result: "ok", list: { ...list } };
+    },
+    async updateList(listId, change) {
+      check();
+      const list = lists.find((l) => l.id === listId);
+      const board = boards.find((b) => b.id === list?.boardId);
+      if (!list || !board) return { result: "not_found" };
+      if (projects.find((p) => p.id === board.projectId)!.archivedAt !== null) return { result: "archived" };
+      if (board.archivedAt !== null) return { result: "board_archived" };
+      // Work on a copy, so a refusal halfway leaves nothing written, like a rolled-back transaction.
+      const next = { ...list };
+      if (list.archivedAt !== null) {
+        const onlyRestore =
+          change.archived === false && change.name === undefined && change.isFinished === undefined && !change.move;
+        if (!onlyRestore) return { result: "list_archived" };
+        next.archivedAt = null;
+      } else {
+        const stops = change.archived === true || change.isFinished === false;
+        const others = lists.filter(
+          (l) => l.boardId === list.boardId && l.id !== list.id && l.isFinished && l.archivedAt === null,
+        );
+        if (list.isFinished && stops && others.length === 0) return { result: "last_finished" };
+        if (change.name !== undefined) next.name = change.name;
+        if (change.isFinished !== undefined) next.isFinished = change.isFinished;
+        if (change.archived === true) next.archivedAt = NOW;
+        if (change.move) {
+          let around = neighbours(list, change.move);
+          if (!around) return { result: "invalid" };
+          let position = positionBetween(around.prev, around.next);
+          if (position === null) {
+            renumber(list.boardId);
+            around = neighbours(list, change.move);
+            if (!around) return { result: "invalid" };
+            position = positionBetween(around.prev, around.next);
+          }
+          if (position === null) return { result: "invalid" };
+          next.position = position;
+        }
+      }
+      Object.assign(list, next);
+      return { result: "ok", list: { ...list } };
+    },
+  };
+  return { store, boards, lists, cards };
+}
+
 /** Returns the full user rows, Google id included, so a route that spreads a row would leak it in tests. */
 export function makePeopleStore(users: StoredUser[]): PeopleStore {
   return {
@@ -266,6 +433,7 @@ export function setupApp(users: StoredUser[], opts: { failWith?: Error } = {}) {
   const { store, sessions } = makeAuthStore(users);
   const projectData = makeProjectStore(users, opts);
   const invitationData = makeInvitationStore(users);
+  const boardData = makeBoardStore(projectData.projects, projectData.memberships, opts);
   const app = buildApp({
     webOrigin: WEB,
     auth: {
@@ -273,6 +441,7 @@ export function setupApp(users: StoredUser[], opts: { failWith?: Error } = {}) {
       projects: projectData.store,
       people: makePeopleStore(users),
       invitations: invitationData.store,
+      boards: boardData.store,
       members: makeMemberStore(users, projectData.projects, projectData.memberships, opts),
       google: noGoogle,
       crossSite: true,
@@ -283,5 +452,5 @@ export function setupApp(users: StoredUser[], opts: { failWith?: Error } = {}) {
     const { id } = await store.createSession(user.id, NOW);
     return `${SESSION_COOKIE_NAME}=${id}`;
   }
-  return { app, sessions, cookieFor, invitationRows: invitationData.rows, ...projectData };
+  return { app, sessions, cookieFor, invitationRows: invitationData.rows, ...projectData, boardData };
 }

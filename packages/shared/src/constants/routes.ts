@@ -21,6 +21,14 @@ export const API_ROUTES = {
   PROJECT_MEMBERS: "/api/projects/:id/members",
   /** `PATCH` changes a role, `DELETE` removes a member or lets the person leave. */
   PROJECT_MEMBER: "/api/projects/:id/members/:userId",
+  /** `POST` adds a board (with the default lists). Owner or Super Admin. */
+  PROJECT_BOARDS: "/api/projects/:id/boards",
+  /** `GET` the board with its lists and cards (any member or the Super Admin). */
+  BOARD: "/api/boards/:id",
+  /** `POST` adds a list at the end. Owner or Super Admin. */
+  BOARD_LISTS: "/api/boards/:id/lists",
+  /** `PATCH` renames, reorders, flags Finished, archives or restores a list. Owner or Super Admin. */
+  LIST: "/api/lists/:id",
   PEOPLE: "/api/people",
   /** `GET` lists, `POST` creates an invitation that has no project. Super Admin only. */
   INVITATIONS: "/api/invitations",
