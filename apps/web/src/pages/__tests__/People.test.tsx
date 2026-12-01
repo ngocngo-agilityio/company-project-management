@@ -31,7 +31,18 @@ const invitation = (email: string, status: string, over: object = {}) => ({
   ...over,
 });
 
+const person = (name: string, over: object = {}) => ({
+  id: `00000000-0000-4000-9000-${String(++counter).padStart(12, "0")}`,
+  email: `${name.split(" ")[0]!.toLowerCase()}@example.com`,
+  name,
+  avatarUrl: null,
+  isSuperAdmin: false,
+  deactivatedAt: null,
+  ...over,
+});
+
 type Routes = {
+  people?: () => Response;
   list?: () => Response;
   create?: (body: unknown) => Response;
 };
@@ -40,6 +51,11 @@ type Routes = {
 function mockApi(isSuperAdmin: boolean, routes: Routes) {
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
     if (url.endsWith("/api/me")) return Promise.resolve(Response.json(me(isSuperAdmin)));
+    if (url.endsWith("/api/people?status=all")) {
+      return Promise.resolve(
+        routes.people?.() ?? Response.json({ people: [person("Quang Tran", { id: ME_ID, isSuperAdmin: true })] }),
+      );
+    }
     if (url.endsWith("/api/invitations") && init?.method === "POST") {
       return Promise.resolve(routes.create?.(JSON.parse(String(init.body))) ?? Response.json({}, { status: 500 }));
     }
@@ -133,12 +149,55 @@ describe("People screen", () => {
     expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Link copied");
   });
 
-  it("shows a person who is not the Super Admin a refusal and never asks for the list", async () => {
+  it("shows a person who is not the Super Admin a refusal and never asks for the lists", async () => {
     const fetchMock = mockApi(false, {});
     renderScreen();
     expect(await screen.findByText("Only the Super Admin can see this page.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Invite a person" })).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/api/invitations"))).toBe(false);
+    const asked = (path: string) => fetchMock.mock.calls.some(([url]) => String(url).includes(path));
+    expect(asked("/api/invitations")).toBe(false);
+    expect(asked("/api/people")).toBe(false);
+  });
+});
+
+describe("People list", () => {
+  it("shows a loading state first", async () => {
+    mockApi(true, {});
+    renderScreen();
+    expect(await screen.findByRole("status", { name: "Loading people" })).toBeInTheDocument();
+  });
+
+  it("lists everyone with the Super Admin badge and Active or Deactivated", async () => {
+    mockApi(true, {
+      people: () =>
+        Response.json({
+          people: [
+            person("Quang Tran", { id: ME_ID, isSuperAdmin: true }),
+            person("Lan Nguyen"),
+            person("Old Staff", { deactivatedAt: DAYS_AGO_12 }),
+          ],
+        }),
+    });
+    renderScreen();
+    const table = await screen.findByRole("table", { name: "Everyone" });
+    const row = (name: string) => within(table).getByText(name).closest("tr")!;
+    expect(row("Quang Tran")).toHaveTextContent("Super Admin");
+    expect(row("Lan Nguyen")).toHaveTextContent("lan@example.com");
+    expect(row("Lan Nguyen")).toHaveTextContent("Active");
+    expect(row("Lan Nguyen")).not.toHaveTextContent("Super Admin");
+    expect(row("Old Staff")).toHaveTextContent("Deactivated");
+  });
+
+  it("shows an error with a retry that loads the people", async () => {
+    let calls = 0;
+    mockApi(true, {
+      people: () =>
+        ++calls === 1 ? new Response(null, { status: 500 }) : Response.json({ people: [person("Lan Nguyen")] }),
+    });
+    renderScreen();
+    const alert = await screen.findByText("We could not load the people.");
+    await userEvent.click(within(alert.closest("[role=alert]")!).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Lan Nguyen")).toBeInTheDocument();
   });
 });
 

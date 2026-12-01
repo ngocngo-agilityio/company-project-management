@@ -4,6 +4,12 @@ import type { InvitationStatus } from "@board/shared";
 export const PEOPLE_MESSAGES = {
   TITLE: "People",
   INVITE_BUTTON: "Invite a person",
+  PEOPLE_LIST_LABEL: "Everyone",
+  PEOPLE_LOADING: "Loading people",
+  PEOPLE_LOAD_FAILED_TITLE: "We could not load the people.",
+  COL_PERSON: "Person",
+  STATUS_ACTIVE: "Active",
+  STATUS_DEACTIVATED: "Deactivated",
   INVITATIONS_SECTION: "All invitations",
   LIST_LABEL: "Invitations",
   COL_EMAIL: "Email",

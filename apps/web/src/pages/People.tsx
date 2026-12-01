@@ -1,10 +1,10 @@
-import { WEB_ROUTES, type Invitation } from "@board/shared";
-import { Alert, Badge, Button, Skeleton } from "@board/ui";
+import { can, WEB_ROUTES, type Invitation, type PeopleListResponse } from "@board/shared";
+import { Alert, Avatar, Badge, Button, Skeleton } from "@board/ui";
 import { Link } from "react-router";
-import { useInvitations, useMe } from "../api";
+import { useAllPeople, useInvitations, useMe } from "../api";
 import { CopyLinkButton, InviteDialog } from "../components";
 import { INVITATION_STATUS_LABELS, PEOPLE_MESSAGES as MSG, ROLE_LABELS } from "../constants";
-import { daysAgo, expiresIn, invitationLink } from "../utils";
+import { daysAgo, expiresIn, invitationLink, roleOf } from "../utils";
 
 const STATUS_TONE = { PENDING: "warning", ACCEPTED: "success", EXPIRED: "neutral", REVOKED: "danger" } as const;
 
@@ -52,10 +52,58 @@ function InvitationRow({ invitation }: { invitation: Invitation }) {
   );
 }
 
-/** Same frame as the real table, so the page does not grow once the list arrives. */
-function InvitationsSkeleton() {
+type Person = PeopleListResponse["people"][number];
+
+function PersonRow({ person }: { person: Person }) {
+  const active = person.deactivatedAt === null;
   return (
-    <div role="status" aria-busy="true" aria-label="Loading invitations">
+    <tr className="border-b border-line last:border-b-0 hover:bg-tile">
+      <td className={cellStyles}>
+        <div className="flex items-center gap-2.5">
+          <Avatar name={person.name} src={person.avatarUrl ?? undefined} />
+          <strong className="font-semibold">{person.name}</strong>
+          {person.isSuperAdmin ? <Badge tone="accent">{ROLE_LABELS.SUPER_ADMIN}</Badge> : null}
+        </div>
+      </td>
+      <td className={`${cellStyles} text-ink-muted`}>{person.email}</td>
+      <td className={cellStyles}>
+        <Badge tone={active ? "success" : "neutral"}>{active ? MSG.STATUS_ACTIVE : MSG.STATUS_DEACTIVATED}</Badge>
+      </td>
+    </tr>
+  );
+}
+
+function PeopleTable({ people }: { people: Person[] }) {
+  return (
+    <div className="relative overflow-x-auto rounded-12 border border-line bg-surface shadow-sm">
+      <table aria-label={MSG.PEOPLE_LIST_LABEL} className="w-full min-w-[620px] border-collapse text-body-small">
+        <thead>
+          <tr className="bg-surface-2 text-left text-overline text-ink-muted uppercase">
+            <th scope="col" className={headCellStyles}>
+              {MSG.COL_PERSON}
+            </th>
+            <th scope="col" className={headCellStyles}>
+              {MSG.COL_EMAIL}
+            </th>
+            <th scope="col" className={headCellStyles}>
+              {MSG.COL_STATUS}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {people.map((person) => (
+            <PersonRow key={person.id} person={person} />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Same frame as the real table, so the page does not grow once the list arrives. */
+function InvitationsSkeleton({ label = "Loading invitations" }: { label?: string }) {
+  return (
+    <div role="status" aria-busy="true" aria-label={label}>
       <div aria-hidden="true" className="overflow-hidden rounded-12 border border-line bg-surface shadow-sm">
         <div className="flex items-center gap-8 border-b border-line bg-surface-2 px-3.5 py-3">
           <Skeleton className="h-3 w-16" />
@@ -75,11 +123,13 @@ function InvitationsSkeleton() {
   );
 }
 
-/** People screen. Super Admin only: invite a person with no project, copy the link. */
+/** People screen. Super Admin only: everyone, every invitation, invite a person with no project. */
 export function People() {
   const { data: me, isPending: mePending } = useMe();
-  const isSuperAdmin = me?.isSuperAdmin === true;
-  // Nobody else asks the server: it would answer 403 anyway.
+  // The same rule as the server (`people:view`). Nobody else asks the server: it would answer 403 anyway.
+  const role = roleOf(me);
+  const isSuperAdmin = role !== null && can(role, "people:view");
+  const people = useAllPeople(isSuperAdmin);
   const invitations = useInvitations(isSuperAdmin);
 
   // The session answer is normally already cached by RequireAuth; do not flash the refusal while it is not.
@@ -94,6 +144,27 @@ export function People() {
         </Button>
       </div>
     );
+  }
+
+  let peopleBody;
+  if (people.isPending) {
+    peopleBody = <InvitationsSkeleton label={MSG.PEOPLE_LOADING} />;
+  } else if (people.isError) {
+    peopleBody = (
+      <Alert
+        title={MSG.PEOPLE_LOAD_FAILED_TITLE}
+        action={
+          <Button variant="secondary" size="sm" onClick={() => void people.refetch()}>
+            {MSG.RETRY}
+          </Button>
+        }
+      >
+        {MSG.LOAD_FAILED_TEXT}
+      </Alert>
+    );
+  } else {
+    // Never empty in practice: the Super Admin reading this is in the list.
+    peopleBody = <PeopleTable people={people.data.people} />;
   }
 
   let body;
@@ -121,7 +192,7 @@ export function People() {
     );
   } else {
     body = (
-      <div className="overflow-x-auto rounded-12 border border-line bg-surface shadow-sm">
+      <div className="relative overflow-x-auto rounded-12 border border-line bg-surface shadow-sm">
         <table aria-label={MSG.LIST_LABEL} className="w-full min-w-[720px] border-collapse text-body-small">
           <thead>
             <tr className="bg-surface-2 text-left text-overline text-ink-muted uppercase">
@@ -161,6 +232,7 @@ export function People() {
         <h1 className="font-display text-heading-1">{MSG.TITLE}</h1>
         <InviteDialog triggerLabel={MSG.INVITE_BUTTON} />
       </div>
+      {peopleBody}
       <section aria-labelledby="invitations-title" className="flex flex-col gap-3">
         <h2 id="invitations-title" className="font-display text-heading-2">
           {MSG.INVITATIONS_SECTION}
