@@ -12,6 +12,8 @@ import {
   meResponseSchema,
   peopleListResponseSchema,
   projectListResponseSchema,
+  projectMemberListResponseSchema,
+  projectMemberSchema,
   type ApiError,
   type CreateInvitationRequest,
   type CreateProjectRequest,
@@ -25,6 +27,9 @@ import {
   type MeResponse,
   type PeopleListResponse,
   type ProjectListResponse,
+  type ProjectMember,
+  type ProjectMemberListResponse,
+  type UpdateMemberRequest,
 } from "@board/shared";
 import { API_URL } from "../constants";
 import { WAKE_UP_TIMEOUT_MS } from "../constants";
@@ -62,12 +67,20 @@ export class ApiRequestError extends Error {
   readonly status: number;
   /** The `error` code in the body (for example `name_taken`), when the server sent one we know. */
   readonly code: ApiError["error"] | undefined;
-  constructor(status: number, code?: ApiError["error"]) {
+  /** The `message` in the body, meant for people (for example the last-Owner rule), when the server sent one. */
+  readonly serverMessage: string | undefined;
+  constructor(status: number, code?: ApiError["error"], serverMessage?: string) {
     super(`API answered ${status}`);
     this.name = "ApiRequestError";
     this.status = status;
     this.code = code;
+    this.serverMessage = serverMessage;
   }
+}
+
+/** The server's own sentence for a refusal, or `fallback` when it sent none (network error, 500, unknown body). */
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiRequestError && error.serverMessage ? error.serverMessage : fallback;
 }
 
 /** True when the server refused a create or a rename because another project has the name. */
@@ -75,19 +88,27 @@ export function isNameTakenError(error: unknown): boolean {
   return error instanceof ApiRequestError && error.code === API_ERROR.NAME_TAKEN;
 }
 
-async function readErrorCode(res: Response): Promise<ApiError["error"] | undefined> {
+async function readError(res: Response): Promise<ApiRequestError> {
   try {
     const parsed = apiErrorSchema.safeParse(await res.json());
-    return parsed.success ? parsed.data.error : undefined;
+    return parsed.success
+      ? new ApiRequestError(res.status, parsed.data.error, parsed.data.message)
+      : new ApiRequestError(res.status);
   } catch {
-    return undefined; // not JSON: the status alone says what happened
+    return new ApiRequestError(res.status); // not JSON: the status alone says what happened
   }
 }
 
 async function readJson<T>(res: Response, schema: { parse: (data: unknown) => T }): Promise<T> {
   if (res.status === HTTP_STATUS.UNAUTHORIZED) throw new UnauthorizedError();
-  if (!res.ok) throw new ApiRequestError(res.status, await readErrorCode(res));
+  if (!res.ok) throw await readError(res);
   return schema.parse(await res.json());
+}
+
+/** For answers with no body (204). */
+async function readEmpty(res: Response): Promise<void> {
+  if (res.status === HTTP_STATUS.UNAUTHORIZED) throw new UnauthorizedError();
+  if (!res.ok) throw await readError(res);
 }
 
 /** The projects the signed-in person belongs to (all of them for the Super Admin). */
@@ -100,6 +121,45 @@ export async function fetchProjects(): Promise<ProjectListResponse> {
 export async function fetchActivePeople(): Promise<PeopleListResponse> {
   const res = await fetch(`${API_URL}${API_ROUTES.PEOPLE}?status=active`, { credentials: "include" });
   return readJson(res, peopleListResponseSchema);
+}
+
+/** Everyone, deactivated people included, for the People screen. Super Admin only. */
+export async function fetchAllPeople(): Promise<PeopleListResponse> {
+  const res = await fetch(`${API_URL}${API_ROUTES.PEOPLE}?status=all`, { credentials: "include" });
+  return readJson(res, peopleListResponseSchema);
+}
+
+function memberUrl(projectId: string, userId: string): string {
+  return `${API_URL}${API_ROUTES.PROJECT_MEMBER.replace(":id", encodeURIComponent(projectId)).replace(":userId", encodeURIComponent(userId))}`;
+}
+
+/** The members of a project. Any member or the Super Admin; 404 for anyone else. */
+export async function fetchProjectMembers(projectId: string): Promise<ProjectMemberListResponse> {
+  const res = await fetch(`${API_URL}${API_ROUTES.PROJECT_MEMBERS.replace(":id", encodeURIComponent(projectId))}`, {
+    credentials: "include",
+  });
+  return readJson(res, projectMemberListResponseSchema);
+}
+
+/** Changes a member's role. Owner or Super Admin; 409 for the last Owner or an archived project. */
+export async function updateMemberRole(
+  projectId: string,
+  userId: string,
+  body: UpdateMemberRequest,
+): Promise<ProjectMember> {
+  const res = await fetch(memberUrl(projectId, userId), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return readJson(res, projectMemberSchema);
+}
+
+/** Removes a member, or lets the signed-in person leave when `userId` is theirs. 409 for the last Owner. */
+export async function removeMember(projectId: string, userId: string): Promise<void> {
+  const res = await fetch(memberUrl(projectId, userId), { method: "DELETE", credentials: "include" });
+  return readEmpty(res);
 }
 
 /** Creates a project with its first board. Super Admin only (the server answers 403 to anyone else). */

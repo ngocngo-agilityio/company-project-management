@@ -1,6 +1,6 @@
 import { WEB_ROUTES } from "@board/shared";
 import { Alert, Badge, Button, Skeleton } from "@board/ui";
-import { Link, useParams } from "react-router";
+import { generatePath, Link, useParams } from "react-router";
 import { useMe, useProjects } from "../api";
 import { NotFound, RenameProjectDialog } from "../components";
 import { PROJECT_PAGE_MESSAGES as PAGE, PROJECTS_MESSAGES as MSG, ROLE_LABELS } from "../constants";
@@ -50,9 +50,17 @@ export function ProjectBoard() {
       <p className="text-body-small text-ink-muted">Your role: {ROLE_LABELS[project.role]}</p>
       {project.archivedAt ? <Badge className="self-start">{PAGE.ARCHIVED_NOTE}</Badge> : null}
       <p className="text-body text-ink-muted">{PAGE.COMING_SOON}</p>
-      <Link to={WEB_ROUTES.PROJECTS} className="self-start text-button text-accent underline">
-        {PAGE.BACK}
-      </Link>
+      <div className="flex flex-wrap gap-4">
+        <Link
+          to={generatePath(WEB_ROUTES.PROJECT_MEMBERS, { projectId: project.id })}
+          className="text-button text-accent underline"
+        >
+          {PAGE.MEMBERS}
+        </Link>
+        <Link to={WEB_ROUTES.PROJECTS} className="text-button text-accent underline">
+          {PAGE.BACK}
+        </Link>
+      </div>
     </div>
   );
 }
