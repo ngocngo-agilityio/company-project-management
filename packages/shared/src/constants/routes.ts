@@ -4,6 +4,7 @@ export const WEB_ROUTES = {
   LOGIN: "/login",
   PROJECTS: "/projects",
   PROJECT: "/projects/:projectId",
+  PROJECT_MEMBERS: "/projects/:projectId/members",
   MY_CARDS: "/my-cards",
   PEOPLE: "/people",
 } as const;

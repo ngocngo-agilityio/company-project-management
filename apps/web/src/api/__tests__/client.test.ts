@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiRequestError, fetchProjects, isNameTakenError, fetchMe, logout } from "../client";
+import { ApiRequestError, apiErrorMessage, fetchProjects, isNameTakenError, fetchMe, logout } from "../client";
 
 const me = {
   id: "6f1c2f9e-5b0e-4f3a-9a53-3f0c2d9d1a11",
@@ -81,6 +81,19 @@ describe("ApiRequestError", () => {
     answer(JSON.stringify({ error: "something_new" }), 409);
     const unknown = (await fetchProjects().catch((e: unknown) => e)) as ApiRequestError;
     expect([unknown.status, unknown.code]).toEqual([409, undefined]);
+  });
+
+  it("keeps the server's message so the screen can show it", async () => {
+    const message = "A project needs at least one Owner. Make someone else an Owner first.";
+    answer(JSON.stringify({ error: "conflict", message }), 409);
+    const error = await fetchProjects().catch((e: unknown) => e);
+    expect((error as ApiRequestError).serverMessage).toBe(message);
+    expect(apiErrorMessage(error, "fallback")).toBe(message);
+  });
+
+  it("falls back when the server sent no message", () => {
+    expect(apiErrorMessage(new ApiRequestError(500), "fallback")).toBe("fallback");
+    expect(apiErrorMessage(new Error("network"), "fallback")).toBe("fallback");
   });
 
   it("is not name_taken for other errors", () => {

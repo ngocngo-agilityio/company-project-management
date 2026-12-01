@@ -1,8 +1,8 @@
 import { WEB_ROUTES } from "@board/shared";
 import { Alert, Avatar, Button, Input, Logo, Skeleton } from "@board/ui";
-import { LayoutGrid, LogOut, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Columns3, LayoutGrid, LogOut, ShieldCheck, Users, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import { generatePath, NavLink } from "react-router";
+import { generatePath, NavLink, useParams } from "react-router";
 import { useLogout, useMe, useProjects } from "../api";
 import { SIDEBAR_PROJECTS_MESSAGES as PMSG, SIGN_OUT_FAILED_MESSAGE } from "../constants";
 import { projectColorIndex, projectInitials } from "../utils";
@@ -22,6 +22,14 @@ const navLinkStyles =
 // Whole class names, so Tailwind sees them.
 const PIC_COLORS = ["bg-avatar-1", "bg-avatar-2", "bg-avatar-3", "bg-avatar-4", "bg-avatar-5", "bg-avatar-6"] as const;
 
+/** Pages of the open project, shown under it in the list. */
+function projectSubNav(projectId: string): { to: string; label: string; icon: LucideIcon }[] {
+  return [
+    { to: generatePath(WEB_ROUTES.PROJECT, { projectId }), label: PMSG.BOARD, icon: Columns3 },
+    { to: generatePath(WEB_ROUTES.PROJECT_MEMBERS, { projectId }), label: PMSG.MEMBERS, icon: Users },
+  ];
+}
+
 /** From this many projects on, a filter box appears above the list. */
 const FILTER_FROM = 8;
 
@@ -31,6 +39,7 @@ const FILTER_FROM = 8;
  */
 function SidebarProjects({ onNavigate }: { onNavigate?: () => void }) {
   const projects = useProjects();
+  const { projectId: openProjectId } = useParams();
   const [query, setQuery] = useState("");
   const active = projects.data?.projects.filter((project) => !project.archivedAt) ?? [];
   const needle = query.trim().toLocaleLowerCase();
@@ -69,21 +78,32 @@ function SidebarProjects({ onNavigate }: { onNavigate?: () => void }) {
           <p className="px-3 text-body-small text-ink-muted">{PMSG.NO_MATCH}</p>
         ) : (
           shown.map((project) => (
-            <NavLink
-              key={project.id}
-              to={generatePath(WEB_ROUTES.PROJECT, { projectId: project.id })}
-              onClick={onNavigate}
-              title={project.name}
-              className={navLinkStyles}
-            >
-              <span
-                aria-hidden="true"
-                className={`flex size-6 shrink-0 items-center justify-center rounded-7 text-caption font-bold text-on-avatar ${PIC_COLORS[projectColorIndex(project.name)]}`}
+            <div key={project.id} className="flex flex-col gap-1">
+              <NavLink
+                to={generatePath(WEB_ROUTES.PROJECT, { projectId: project.id })}
+                onClick={onNavigate}
+                title={project.name}
+                className={navLinkStyles}
               >
-                {projectInitials(project.name)}
-              </span>
-              <span className="truncate">{project.name}</span>
-            </NavLink>
+                <span
+                  aria-hidden="true"
+                  className={`flex size-6 shrink-0 items-center justify-center rounded-7 text-caption font-bold text-on-avatar ${PIC_COLORS[projectColorIndex(project.name)]}`}
+                >
+                  {projectInitials(project.name)}
+                </span>
+                <span className="truncate">{project.name}</span>
+              </NavLink>
+              {project.id === openProjectId ? (
+                <div className="ml-5.5 flex flex-col gap-0.5 border-l-2 border-line pl-2.5">
+                  {projectSubNav(project.id).map(({ to, label, icon: Icon }) => (
+                    <NavLink key={to} to={to} end onClick={onNavigate} className={navLinkStyles}>
+                      <Icon size={18} strokeWidth={1.8} aria-hidden />
+                      {label}
+                    </NavLink>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           ))
         )}
       </div>

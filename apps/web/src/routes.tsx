@@ -3,6 +3,7 @@ import { Navigate, type RouteObject } from "react-router";
 import { AppLayout, NotFound } from "./components";
 import type { RouteHandle } from "./types";
 import { RequireAuth } from "./components";
+import { Members } from "./pages/Members";
 import { People } from "./pages/People";
 import { ProjectBoard } from "./pages/ProjectBoard";
 import { Projects } from "./pages/Projects";
@@ -39,6 +40,11 @@ export const appRoutes: RouteObject[] = [
             path: relative(WEB_ROUTES.PROJECT),
             handle: handle("Project"),
             element: <ProjectBoard />,
+          },
+          {
+            path: relative(WEB_ROUTES.PROJECT_MEMBERS),
+            handle: handle("Members"),
+            element: <Members />,
           },
           { path: "*", handle: handle("Page not found"), element: <NotFound /> },
         ],

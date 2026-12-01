@@ -70,6 +70,7 @@ export const ARCHIVE_PROJECT_MESSAGES = {
 export const PROJECT_PAGE_MESSAGES = {
   COMING_SOON: "The board comes in a later sprint.",
   ARCHIVED_NOTE: "This project is archived and read-only.",
+  MEMBERS: "Members",
   BACK: "Back to projects",
 } as const;
 
@@ -101,6 +102,8 @@ export const SIDEBAR_PROJECTS_MESSAGES = {
   EMPTY: "No projects yet",
   FAILED: "We could not load your projects.",
   RETRY: "Try again",
+  BOARD: "Board",
+  MEMBERS: "Members",
 } as const;
 
 /**

@@ -10,3 +10,7 @@ export * from "./useProjects";
 export * from "./useArchiveProject";
 export * from "./useRestoreProject";
 export * from "./useRenameProject";
+export * from "./useAllPeople";
+export * from "./useProjectMembers";
+export * from "./useUpdateMemberRole";
+export * from "./useRemoveMember";
